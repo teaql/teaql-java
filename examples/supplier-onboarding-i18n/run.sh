@@ -33,14 +33,27 @@ cat > "$scratch/settings.xml" <<'XML'
 XML
 export MAVEN_SKIP_RC=1
 unset MAVEN_OPTS MAVEN_ARGS
-sdk_version="$(python3 - "$runtime/pom.xml" <<'PY'
+sdk_version="$(python3 - "$scratch/runtime/pom.xml" "$scratch/java-lib-core/lib/pom.xml" "$scratch/java-app-console/pom.xml" <<'PY'
+from pathlib import Path
+import re
 import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 version = root.findtext('{*}version')
 if not version or not version.strip():
     raise SystemExit('The selected Java SDK must declare its version')
-print(version.strip())
+version = version.strip()
+# Installed POMs must carry the same version for transitive dependencies.
+# Adapt only the disposable copies; keep the generated source fixtures intact.
+for name in sys.argv[2:]:
+    pom = Path(name)
+    text, count = re.subn(r'<teaql\.version>[^<]+</teaql\.version>',
+                         lambda _: '<teaql.version>' + version + '</teaql.version>',
+                         pom.read_text(encoding='utf-8'))
+    if count != 1:
+        raise SystemExit('Expected one teaql.version property in ' + str(pom))
+    pom.write_text(text, encoding='utf-8')
+print(version)
 PY
 )"
 maven=("${MAVEN:-mvn}" -B -ntp -s "$scratch/settings.xml" -gs "$scratch/settings.xml"
