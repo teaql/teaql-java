@@ -33,8 +33,18 @@ cat > "$scratch/settings.xml" <<'XML'
 XML
 export MAVEN_SKIP_RC=1
 unset MAVEN_OPTS MAVEN_ARGS
+sdk_version="$(python3 - "$runtime/pom.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+version = root.findtext('{*}version')
+if not version or not version.strip():
+    raise SystemExit('The selected Java SDK must declare its version')
+print(version.strip())
+PY
+)"
 maven=("${MAVEN:-mvn}" -B -ntp -s "$scratch/settings.xml" -gs "$scratch/settings.xml"
-       "-Dmaven.repo.local=$scratch/maven" "-Djava.io.tmpdir=$scratch")
+       "-Dmaven.repo.local=$scratch/maven" "-Djava.io.tmpdir=$scratch" "-Dteaql.version=$sdk_version")
 cd -- "$scratch"
 "${maven[@]}" -f "$scratch/runtime/pom.xml" -pl teaql-sqlite -am -DskipTests install >&2
 "${maven[@]}" -f "$scratch/java-lib-core/lib/pom.xml" -DskipTests install >&2
