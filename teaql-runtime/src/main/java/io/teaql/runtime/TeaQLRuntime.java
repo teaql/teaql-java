@@ -765,7 +765,7 @@ public class TeaQLRuntime implements AutoCloseable {
                         }
                         if (committedMutationRecorder != null && !results.isEmpty()) {
                             committedMutationRecorder.record(context, transactionExecutor.transactionResource(),
-                                    intent, freezeCommittedFacts(results, committedPreimages));
+                                    intent, freezeCommittedFacts(context, results, committedPreimages));
                         }
                         // Verify before graph completion changes versions/clears intent.
                         // A late provider edit must roll back this transaction instead.
@@ -1640,7 +1640,7 @@ public class TeaQLRuntime implements AutoCloseable {
                     if (!persisted.isPropertyLoaded(name)) {
                         throw new TeaQLRuntimeException("Committed preimage omitted modeled field " + name);
                     }
-                    fields.put(name, committedFieldValue(property, persisted.getProperty(name)));
+                    fields.put(name, committedFieldValue(context, property, persisted.getProperty(name)));
                 }
             }
             preimages.put(key, fields);
@@ -1649,7 +1649,7 @@ public class TeaQLRuntime implements AutoCloseable {
     }
 
     private List<CommittedMutationFact> freezeCommittedFacts(
-            List<PendingMutation> completed, Map<EntityKey, Map<String, Object>> preimages) {
+            UserContext context, List<PendingMutation> completed, Map<EntityKey, Map<String, Object>> preimages) {
         List<CommittedMutationFact> facts = new ArrayList<>(completed.size());
         for (PendingMutation pending : completed) {
             if (pending.result() == null || !(pending.result().persistedEntity() instanceof BaseEntity persisted)
@@ -1679,7 +1679,7 @@ public class TeaQLRuntime implements AutoCloseable {
                         if (prior != null && !prior.containsKey(name)) {
                             throw new TeaQLRuntimeException("Committed update preimage omitted modeled field " + name);
                         }
-                        Object committedValue = committedFieldValue(property, persisted.getProperty(name));
+                        Object committedValue = committedFieldValue(context, property, persisted.getProperty(name));
                         if (prior == null || !Objects.equals(prior.get(name), committedValue)) {
                             fields.put(name, committedValue);
                         }
@@ -1699,7 +1699,7 @@ public class TeaQLRuntime implements AutoCloseable {
         return List.copyOf(facts);
     }
 
-    private Object committedFieldValue(PropertyDescriptor property, Object value) {
+    private Object committedFieldValue(UserContext context, PropertyDescriptor property, Object value) {
         if (value == null) return null;
         if (property instanceof Relation relation) {
             if (relation.getReverseProperty() == null || relation.getReverseProperty().getOwner() == null) {
@@ -1726,7 +1726,15 @@ public class TeaQLRuntime implements AutoCloseable {
         }
         if (value instanceof java.time.Instant instant) return committedInstantMillis(instant);
         if (value instanceof java.time.LocalDate date) return date.toString();
-        if (value instanceof java.time.LocalDateTime) {
+        if (value instanceof java.time.LocalDateTime local) {
+            // Opt in through trusted startup, never infer a zone from the host.
+            // The initial binding is deliberately UTC-only; regional/DST rules
+            // and other local-time storage profiles remain unqualified.
+            Object configured = context.getAttribute("teaql.business.zone");
+            if (configured instanceof java.time.ZoneId zone
+                    && zone.normalized().equals(java.time.ZoneOffset.UTC)) {
+                return committedInstantMillis(local.toInstant(java.time.ZoneOffset.UTC));
+            }
             throw new TeaQLRuntimeException("Zone-free LocalDateTime has no committed instant mapping");
         }
         if (value instanceof java.time.temporal.TemporalAccessor) {

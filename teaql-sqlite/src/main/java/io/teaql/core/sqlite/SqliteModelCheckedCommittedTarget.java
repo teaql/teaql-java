@@ -69,11 +69,11 @@ public final class SqliteModelCheckedCommittedTarget {
         EntityMetaFactory metadata = EntityMetaFactory.requireFrom(context);
         AtomicReference<SqliteCommittedEventStore.InboxOutcome> result = new AtomicReference<>();
         sql.executeInTransaction(() -> result.set(events.apply(record, modelHash,
-                (transaction, payload) -> applyGraph(transaction, metadata, payload))));
+                (transaction, payload) -> applyGraph(context, transaction, metadata, payload))));
         return result.get();
     }
 
-    private static void applyGraph(SqlExecutionAdapter sql, EntityMetaFactory metadata, JsonNode payload) {
+    private static void applyGraph(UserContext context, SqlExecutionAdapter sql, EntityMetaFactory metadata, JsonNode payload) {
         JsonNode audit = payload.path("audit");
         SqliteCommittedEventStore.rejectUnknownControls(audit, AUDIT_FIELDS);
         if (!audit.isObject() || !nonblank(audit.path("comment"))
@@ -86,7 +86,7 @@ public final class SqliteModelCheckedCommittedTarget {
         List<Mutation> mutations = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         for (JsonNode fact : payload.path("mutations")) {
-            Mutation mutation = decode(metadata, fact);
+            Mutation mutation = decode(context, metadata, fact);
             if (!seen.add(mutation.entityType() + ":" + mutation.id())) {
                 throw invalid("one set mutates the same entity twice");
             }
@@ -97,12 +97,16 @@ public final class SqliteModelCheckedCommittedTarget {
         for (Mutation mutation : mutations) applyOne(sql, mutation);
     }
 
-    private static Mutation decode(EntityMetaFactory metadata, JsonNode fact) {
-        return decode(metadata, fact, false);
+    private static Mutation decode(UserContext context, EntityMetaFactory metadata, JsonNode fact) {
+        return decode(context, metadata, fact, false);
     }
 
     /** Package-private physical restore mode; never accepted by ordinary event apply. */
     static Mutation decodeSnapshotRow(EntityMetaFactory metadata, JsonNode row) {
+        return decodeSnapshotRow(null, metadata, row);
+    }
+
+    static Mutation decodeSnapshotRow(UserContext context, EntityMetaFactory metadata, JsonNode row) {
         if (!row.isObject() || row.size() != 4 || !row.has("entity_type")
                 || !row.has("entity_id") || !row.has("version") || !row.has("fields")) {
             throw invalid("snapshot row has wrong shape");
@@ -116,10 +120,10 @@ public final class SqliteModelCheckedCommittedTarget {
         var object = (com.fasterxml.jackson.databind.node.ObjectNode) fact;
         object.remove("version"); object.put("committed_version", Long.toString(version));
         object.put("operation", "create"); object.putNull("base_version"); object.putArray("trace_chain");
-        return decode(metadata, object, true);
+        return decode(context, metadata, object, true);
     }
 
-    private static Mutation decode(EntityMetaFactory metadata, JsonNode fact, boolean snapshot) {
+    private static Mutation decode(UserContext context, EntityMetaFactory metadata, JsonNode fact, boolean snapshot) {
         if (!fact.isObject() || !nonblank(fact.path("entity_type"))) {
             throw invalid("mutation entity type is missing");
         }
@@ -190,7 +194,7 @@ public final class SqliteModelCheckedCommittedTarget {
                 throw invalid("mutation field spans multiple tables");
             }
             Class<?> type = property.getType() == null ? null : property.getType().javaType();
-            fields.add(new Field(column.column(), decodeValue(property, value),
+            fields.add(new Field(column.column(), decodeValue(context, property, value),
                     type == BigDecimal.class || type == java.math.BigInteger.class));
         }
         return new Mutation(entityType, idMapping.table(), idMapping.column(),
@@ -212,6 +216,10 @@ public final class SqliteModelCheckedCommittedTarget {
     }
 
     static Object decodeValue(PropertyDescriptor property, JsonNode value) {
+        return decodeValue(null, property, value);
+    }
+
+    static Object decodeValue(UserContext context, PropertyDescriptor property, JsonNode value) {
         if (value.isNull()) {
             if (property.getBoolean("required", false)) throw invalid("non-null field is null");
             return null;
@@ -248,7 +256,8 @@ public final class SqliteModelCheckedCommittedTarget {
             catch (NumberFormatException failure) { throw invalid("Timestamp field has wrong type"); }
         }
         if (type == java.time.LocalDateTime.class) {
-            throw invalid("zone-free LocalDateTime has no committed instant mapping");
+            return UtcCommittedLocalDateTime.decodeStorage(
+                    context == null ? null : context.getAttribute("teaql.business.zone"), value);
         }
         if (type == String.class || type == java.util.UUID.class || type != null && type.isEnum()) {
             if (!value.isTextual()) throw invalid("text field has wrong type");

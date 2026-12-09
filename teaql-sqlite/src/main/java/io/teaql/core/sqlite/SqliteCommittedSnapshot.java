@@ -81,9 +81,9 @@ public final class SqliteCommittedSnapshot {
                             .put("entity_id", integer(values.get("snapshot_id")).toString())
                             .put("version", integer(values.get("snapshot_version")).toString());
                     ObjectNode fields = row.putObject("fields");
-                    for (int i = 0; i < table.fields().size(); i++) fields.set(table.fields().get(i).getName(), encode(table.fields().get(i), values.get("snapshot_field_" + i)));
+                    for (int i = 0; i < table.fields().size(); i++) fields.set(table.fields().get(i).getName(), encode(context, table.fields().get(i), values.get("snapshot_field_" + i)));
                     // Same structural decoder/representability checks as the target, not Checker/Fix.
-                    decodeSnapshotRow(metadata, row);
+                    decodeSnapshotRow(context, metadata, row);
                     usedBytes += bytes(row.toString()); if (usedBytes > limits.maxPayloadBytes()) throw invalid("snapshot byte budget exceeded");
                     rows.add(row);
                 }
@@ -130,7 +130,7 @@ public final class SqliteCommittedSnapshot {
             if (!catalog.equals(new TreeSet<>(tables.stream().map(t -> t.entity().getType()).toList()))) throw invalid("snapshot catalog differs from model");
             List<Mutation> mutations = new ArrayList<>(); Set<String> identities = new HashSet<>();
             for (JsonNode row : body.path("rows")) {
-                Mutation mutation = decodeSnapshotRow(metadata, row);
+                Mutation mutation = decodeSnapshotRow(context, metadata, row);
                 if (!identities.add(mutation.table() + ":" + mutation.id())) throw invalid("duplicate snapshot row");
                 mutations.add(mutation);
             }
@@ -194,10 +194,12 @@ public final class SqliteCommittedSnapshot {
         if (result.isEmpty()) throw invalid("snapshot requires an installed model");
         result.sort(Comparator.comparing(t -> t.entity().getType())); return result;
     }
-    private static JsonNode encode(PropertyDescriptor property, Object value) {
+    private static JsonNode encode(UserContext context, PropertyDescriptor property, Object value) {
         JsonNode wire;
         Class<?> type = property.getType() == null ? null : property.getType().javaType();
         if (value == null) wire = JSON.nullNode();
+        else if (type == java.time.LocalDateTime.class) wire = JSON.valueToTree(
+                UtcCommittedLocalDateTime.encodeStorage(context.getAttribute("teaql.business.zone"), value));
         else if (property instanceof Relation relation) wire = JSON.createObjectNode()
                 .put("entity_type", relation.getReverseProperty().getOwner().getType()).put("entity_id", integer(value).toString());
         else if (type == Boolean.class || type == boolean.class) {
@@ -210,7 +212,7 @@ public final class SqliteCommittedSnapshot {
         else if (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long) wire = JSON.valueToTree(integer(value).toString());
         else if (value instanceof String text) wire = JSON.valueToTree(text);
         else throw invalid("source storage representation is unsupported");
-        Object decoded = decodeValue(property, wire);
+        Object decoded = decodeValue(context, property, wire);
         if (!sameValue(new Field(mapping(property).column(), decoded, type == BigDecimal.class || type == java.math.BigInteger.class), value)) throw invalid("source field cannot be represented losslessly");
         return wire;
     }
