@@ -29,10 +29,10 @@ public class SqliteDataServiceExecutor extends SqlDataServiceExecutor {
         this.debugDatabaseKind = "sqlite";
         this.topNRelationPlanPolicy = io.teaql.core.sql.portable.TopNRelationPlanPolicy.ALWAYS_PROBE;
         this.dataSource = dataSource;
-        installStatisticalInitializer(executionAdapter);
+        installConnectionInitializers(executionAdapter);
     }
 
-    private static void installStatisticalInitializer(SqlExecutionAdapter adapter) {
+    private static void installConnectionInitializers(SqlExecutionAdapter adapter) {
         if (!(adapter instanceof JdbcSqlExecutor jdbc)) return;
         // A deferred SQLite foreign key violation rejects COMMIT while leaving
         // the transaction open. The JDBC owner still requires confirmed rollback.
@@ -50,6 +50,10 @@ public class SqliteDataServiceExecutor extends SqlDataServiceExecutor {
                     if (!installed.contains(physical)) {
                         SqliteStatisticalFunctions.register(physical);
                         SqliteGbkFunctions.register(physical);
+                        // Connection codecs are needed by cold queries and
+                        // committed receivers too. Installing them never runs
+                        // schema reconciliation or generated domain seeding.
+                        SqliteDecimalFunctions.register(physical);
                         installed.add(physical);
                     }
                 }
@@ -152,15 +156,6 @@ public class SqliteDataServiceExecutor extends SqlDataServiceExecutor {
 
     private synchronized void ensureDecimalOnEveryConnection() {
         if (decimalInstalled) return;
-        if (getExecutionAdapter() instanceof JdbcSqlExecutor jdbc) {
-            jdbc.addConnectionInitializer(connection -> {
-                try {
-                    SqliteDecimalFunctions.register(connection);
-                } catch (java.sql.SQLException failure) {
-                    throw new IllegalStateException("Unable to register SQLite exact Decimal functions", failure);
-                }
-            });
-        }
         try {
             getExecutionAdapter().queryForList(
                     "SELECT teaql_decimal_valid('1') AS valid, "
