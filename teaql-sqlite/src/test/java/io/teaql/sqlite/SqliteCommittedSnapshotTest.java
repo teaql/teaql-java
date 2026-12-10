@@ -143,6 +143,29 @@ public class SqliteCommittedSnapshotTest {
             System.out.println("CMR11_SNAPSHOT_PASS language=java snapshot=0 tail=1 rows=4 catalog=5 concurrent_writer=1 duplicate_after_tail=1");
         }
     }
+    @Test public void snapshotCatalogRowsAndReferencesShareExactDeclaredModelNames() throws Exception {
+        try (Fixture source = new Fixture(true); Fixture target = new Fixture(false)) {
+            for (Fixture f : List.of(source, target)) {
+                f.metadata.allEntityDescriptors().forEach(e -> e.with("teaql.ksml.entity", "ksml_" + e.getType()));
+            }
+            var snapshot = source.snapshot();
+            JsonNode body = JSON.readTree(snapshot.payloadJson());
+            for (JsonNode name : body.path("entity_types")) assertTrue(name.asText().startsWith("ksml_"));
+            for (JsonNode row : body.path("rows")) {
+                assertTrue(row.path("entity_type").asText().startsWith("ksml_"));
+                for (JsonNode value : row.path("fields")) {
+                    if (value.has("entity_type")) assertTrue(value.path("entity_type").asText().startsWith("ksml_"));
+                }
+            }
+            assertFalse(target.snapshots().initializeSnapshot(target.context, snapshot, LIMITS).duplicate());
+            sameState(source, target);
+            assertTrue(target.snapshots().initializeSnapshot(target.context, snapshot, LIMITS).duplicate());
+            var wrong = changed(snapshot, b -> b.withArray("entity_types").set(0, JSON.getNodeFactory().textNode("platform")));
+            expect(() -> target.snapshots().initializeSnapshot(target.context, wrong, LIMITS));
+            sameState(source, target);
+        }
+    }
+
     @Test public void explicitReplacementHandlesBootstrapRowsButDefaultCannotOverwrite() throws Exception {
         try (Fixture source = new Fixture(true); Fixture target = new Fixture(true)) {
             target.sql.execute("UPDATE platform_data SET name='BOOTSTRAP'"); var snapshot = source.snapshot();

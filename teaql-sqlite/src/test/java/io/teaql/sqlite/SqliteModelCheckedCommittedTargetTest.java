@@ -41,11 +41,16 @@ public class SqliteModelCheckedCommittedTargetTest {
     }
 
     private static Target target(Path path, String amountType) {
+        return target(path, amountType, false);
+    }
+
+    private static Target target(Path path, String amountType, boolean javaNames) {
         SQLiteDataSource source = new SQLiteDataSource();
         source.setUrl("jdbc:sqlite:" + path);
         JdbcSqlExecutor sql = new JdbcSqlExecutor(source);
         EntityDescriptor order = new EntityDescriptor();
-        order.setType("order");
+        order.setType(javaNames ? "PurchaseOrderRecord" : "order");
+        if (javaNames) order.with("teaql.ksml.entity", "order");
         order.addSimpleProperty("id", Long.class);
         order.addSimpleProperty("version", Long.class);
         order.addSimpleProperty("order_number", String.class);
@@ -58,15 +63,18 @@ public class SqliteModelCheckedCommittedTargetTest {
         order.addSimpleProperty("ratio", Double.class).with("required", "true");
         order.addSimpleProperty("optional_note", String.class);
         order.addSimpleProperty("optional_label", String.class);
+        if (javaNames) order.getOwnProperties().forEach(p -> p.with("tableName", "order_data"));
         SimpleEntityMetaFactory metadata = new SimpleEntityMetaFactory();
         metadata.register(order);
         EntityDescriptor item = new EntityDescriptor();
-        item.setType("order_item");
+        item.setType(javaNames ? "LineItemRow" : "order_item");
+        if (javaNames) item.with("teaql.ksml.entity", "order_item");
         item.addSimpleProperty("id", Long.class);
         item.addSimpleProperty("version", Long.class);
-        item.addObjectProperty(metadata, "order", "order", "items", BaseEntity.class)
+        item.addObjectProperty(metadata, "order", order.getType(), "items", BaseEntity.class)
                 .with("columnName", "order_id");
         item.addSimpleProperty("quantity", Long.class);
+        if (javaNames) item.getOwnProperties().forEach(p -> p.with("tableName", "order_item_data"));
         metadata.register(item);
         DefaultUserContext context = new DefaultUserContext(
                 TeaQLRuntime.builder().metadata(metadata).build());
@@ -259,6 +267,26 @@ public class SqliteModelCheckedCommittedTargetTest {
                     "SELECT version FROM order_item_data WHERE id = ?", new Object[] {ITEM_ID})
                     .get(0).get("version")).longValue());
             assertEquals(2, count(t.sql(), "teaql_event_applied_payload"));
+        } finally { Files.deleteIfExists(path); }
+    }
+
+    @Test public void canonicalNamesMapToDifferentJavaTypesAndRejectInternalAliases() throws Exception {
+        Path path = Files.createTempFile("teaql-canonical-model-target-", ".sqlite");
+        try {
+            Target t = target(path, "NUMERIC(19,7)", true);
+            for (String wrong : new String[] {
+                    created().replace("\"entity_type\":\"order_item\"", "\"entity_type\":\"LineItemRow\""),
+                    created().replace("\"entity_type\":\"order\"", "\"entity_type\":\"PurchaseOrderRecord\""),
+                    created().replace("\"order\":{\"entity_type\":\"order\"", "\"order\":{\"entity_type\":\"PurchaseOrderRecord\"")}) {
+                try { t.target().apply(t.context(), record(1, "canonical-order", wrong)); fail("internal alias must fail closed"); }
+                catch (CommittedEventException expected) { assertEquals("INVALID_ENVELOPE", expected.code()); }
+                assertEquals(0L, ((Number)t.sql().queryForList("SELECT count(*) AS n FROM order_data", new Object[0]).get(0).get("n")).longValue());
+                assertEquals(0L, ((Number)t.sql().queryForList("SELECT count(*) AS n FROM teaql_event_inbox", new Object[0]).get(0).get("n")).longValue());
+            }
+            var record = record(1, "canonical-order", created());
+            assertFalse(t.target().apply(t.context(), record).duplicate());
+            assertTrue(t.target().apply(t.context(), record).duplicate());
+            assertEquals(1L, ((Number)t.sql().queryForList("SELECT count(*) AS n FROM order_item_data", new Object[0]).get(0).get("n")).longValue());
         } finally { Files.deleteIfExists(path); }
     }
 
