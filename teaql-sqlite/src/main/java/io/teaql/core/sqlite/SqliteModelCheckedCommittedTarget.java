@@ -3,6 +3,7 @@ package io.teaql.core.sqlite;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.teaql.core.UserContext;
 import io.teaql.core.meta.EntityDescriptor;
+import io.teaql.core.meta.CommittedModelNames;
 import io.teaql.core.meta.EntityMetaFactory;
 import io.teaql.core.meta.PropertyDescriptor;
 import io.teaql.core.meta.Relation;
@@ -130,9 +131,10 @@ public final class SqliteModelCheckedCommittedTarget {
         SqliteCommittedEventStore.rejectUnknownControls(fact, MUTATION_FIELDS);
         validateTraceChain(fact.path("trace_chain"));
         String entityType = fact.path("entity_type").textValue();
-        EntityDescriptor entity = metadata.allEntityDescriptors().stream()
-                .filter(candidate -> entityType.equals(candidate.getType())).findFirst()
-                .orElseThrow(() -> invalid("unknown entity type"));
+        EntityDescriptor entity;
+        try { entity = CommittedModelNames.index(metadata).get(entityType); }
+        catch (IllegalArgumentException failure) { throw invalid("ambiguous or missing model identity"); }
+        if (entity == null) throw invalid("unknown entity type");
         // Multi-table inheritance needs an explicit target mapping. Reject it
         // instead of silently writing only the leaf table.
         if (entity.getParent() != null || entity.hasChildren()) {
@@ -227,7 +229,7 @@ public final class SqliteModelCheckedCommittedTarget {
         if (property instanceof Relation relation) {
             if (!value.isObject() || value.size() != 2 || relation.getReverseProperty() == null
                     || relation.getReverseProperty().getOwner() == null
-                    || !relation.getReverseProperty().getOwner().getType()
+                    || !CommittedModelNames.entity(relation.getReverseProperty().getOwner())
                             .equals(value.path("entity_type").asText())) {
                 throw invalid("reference target does not match model");
             }

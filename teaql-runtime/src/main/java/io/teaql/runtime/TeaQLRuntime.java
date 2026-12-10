@@ -1650,6 +1650,7 @@ public class TeaQLRuntime implements AutoCloseable {
 
     private List<CommittedMutationFact> freezeCommittedFacts(
             UserContext context, List<PendingMutation> completed, Map<EntityKey, Map<String, Object>> preimages) {
+        io.teaql.core.meta.CommittedModelNames.index(metadata);
         List<CommittedMutationFact> facts = new ArrayList<>(completed.size());
         for (PendingMutation pending : completed) {
             if (pending.result() == null || !(pending.result().persistedEntity() instanceof BaseEntity persisted)
@@ -1692,7 +1693,8 @@ public class TeaQLRuntime implements AutoCloseable {
                 case DELETED -> "delete";
                 case RECOVERED -> "recover";
             };
-            facts.add(new CommittedMutationFact(persisted.typeName(), persisted.getId().toString(),
+            facts.add(new CommittedMutationFact(
+                    io.teaql.core.meta.CommittedModelNames.entity(pending.descriptor()), persisted.getId().toString(),
                     operation, baseVersion == null ? null : baseVersion.toString(),
                     persisted.getVersion().toString(), fields, pending.traceChain()));
         }
@@ -1705,7 +1707,7 @@ public class TeaQLRuntime implements AutoCloseable {
             if (relation.getReverseProperty() == null || relation.getReverseProperty().getOwner() == null) {
                 throw new TeaQLRuntimeException("Committed relation has no target metadata: " + property.getName());
             }
-            String type = relation.getReverseProperty().getOwner().getType();
+            String type = io.teaql.core.meta.CommittedModelNames.entity(relation.getReverseProperty().getOwner());
             Long id = value instanceof Entity entity ? entity.getId()
                     : value instanceof Number number ? number.longValue() : null;
             if (id == null) throw new TeaQLRuntimeException("Committed relation has no scalar identity: " + property.getName());
