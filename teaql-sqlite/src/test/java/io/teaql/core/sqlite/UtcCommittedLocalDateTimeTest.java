@@ -11,8 +11,12 @@ public class UtcCommittedLocalDateTimeTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Test public void explicitUtcPreservesPhysicalMillisBeforeAndAfterEpoch() {
-        for (String storage : List.of("0001-01-01 00:00:00.000", "1969-12-31 23:59:59.999",
+        for (String input : List.of("0001-01-01 00:00:00.000", "1969-12-31 23:59:59.999",
                 "1970-01-01 00:00:00.000", "2026-12-10 07:31:04.123", "9999-12-31 23:59:59.999")) {
+            // Keep every original instant/boundary assertion, using the actual
+            // public JDBC writer's spelling instead of an invented fixed scale.
+            String storage = io.teaql.core.utils.LocalDateTimeUtil.formatSql(
+                    java.time.LocalDateTime.parse(input.replace(' ', 'T')));
             String wire = UtcCommittedLocalDateTime.encodeStorage(ZoneOffset.UTC, storage);
             assertEquals(storage, UtcCommittedLocalDateTime.decodeStorage(
                     ZoneId.of("UTC"), JSON.getNodeFactory().textNode(wire)));
@@ -48,6 +52,7 @@ public class UtcCommittedLocalDateTimeTest {
 
     @Test public void sourceStorageCannotSilentlyNormalizeOrRound() {
         for (String text : List.of("2026-12-10T07:31:04.123", "2026-12-10 07:31:04.123456",
+                "2026-12-10 07:31:04.640", "2026-12-10 07:31:04.000",
                 "2026-02-30 07:31:04.123", "2026-12-10 07:31:04", "2026-12-10 07:31:04.123Z",
                 "0000-01-01 00:00:00.000", "sensitive-invalid-value")) {
             var error = assertThrows(SqliteCommittedEventStore.CommittedEventException.class,

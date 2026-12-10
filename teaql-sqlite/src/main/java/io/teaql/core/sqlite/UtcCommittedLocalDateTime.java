@@ -10,8 +10,10 @@ import java.time.format.ResolverStyle;
 
 /** Explicit, lossless SQLite UTC/millisecond local-time binding; not a host-zone default. */
 final class UtcCommittedLocalDateTime {
-    private static final DateTimeFormatter STORAGE = DateTimeFormatter
-            .ofPattern("uuuu-MM-dd HH:mm:ss.SSS").withResolverStyle(ResolverStyle.STRICT);
+    private static final DateTimeFormatter STORAGE = new java.time.format.DateTimeFormatterBuilder()
+            .appendPattern("uuuu-MM-dd HH:mm:ss")
+            .appendFraction(java.time.temporal.ChronoField.NANO_OF_SECOND, 1, 3, true)
+            .toFormatter(java.util.Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
 
     private UtcCommittedLocalDateTime() { }
 
@@ -26,7 +28,8 @@ final class UtcCommittedLocalDateTime {
         if (!(value instanceof String text)) throw invalid("UTC local-time storage is not text");
         try {
             LocalDateTime local = LocalDateTime.parse(text, STORAGE);
-            if (local.getYear() < 1 || local.getYear() > 9999 || !STORAGE.format(local).equals(text)) {
+            if (local.getYear() < 1 || local.getYear() > 9999
+                    || !io.teaql.core.utils.LocalDateTimeUtil.formatSql(local).equals(text)) {
                 throw invalid("UTC local-time storage is not canonical");
             }
             return Long.toString(local.toInstant(ZoneOffset.UTC).toEpochMilli());
@@ -47,7 +50,7 @@ final class UtcCommittedLocalDateTime {
             if (local.getYear() < 1 || local.getYear() > 9999) {
                 throw invalid("UTC local-time timestamp is not representable");
             }
-            return STORAGE.format(local);
+            return io.teaql.core.utils.LocalDateTimeUtil.formatSql(local);
         } catch (java.time.DateTimeException | ArithmeticException | NumberFormatException failure) {
             throw invalid("UTC local-time timestamp is not representable");
         }
