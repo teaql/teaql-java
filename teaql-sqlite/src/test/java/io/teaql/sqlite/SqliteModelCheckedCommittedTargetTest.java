@@ -63,7 +63,7 @@ public class SqliteModelCheckedCommittedTargetTest {
         order.addSimpleProperty("ratio", Double.class).with("required", "true");
         order.addSimpleProperty("optional_note", String.class);
         order.addSimpleProperty("optional_label", String.class);
-        if (javaNames) order.getOwnProperties().forEach(p -> p.with("table", "order_data"));
+        if (javaNames) order.getOwnProperties().forEach(p -> p.with("tableName", "order_data"));
         SimpleEntityMetaFactory metadata = new SimpleEntityMetaFactory();
         metadata.register(order);
         EntityDescriptor item = new EntityDescriptor();
@@ -74,7 +74,7 @@ public class SqliteModelCheckedCommittedTargetTest {
         item.addObjectProperty(metadata, "order", order.getType(), "items", BaseEntity.class)
                 .with("columnName", "order_id");
         item.addSimpleProperty("quantity", Long.class);
-        if (javaNames) item.getOwnProperties().forEach(p -> p.with("table", "order_item_data"));
+        if (javaNames) item.getOwnProperties().forEach(p -> p.with("tableName", "order_item_data"));
         metadata.register(item);
         DefaultUserContext context = new DefaultUserContext(
                 TeaQLRuntime.builder().metadata(metadata).build());
