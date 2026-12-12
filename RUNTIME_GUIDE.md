@@ -470,3 +470,7 @@ For vulnerabilities, follow the private reporting process in
 [SECURITY.md](SECURITY.md).
 
 TeaQL Java is licensed under the [Apache License 2.0](LICENSE).
+
+## Order line editor
+
+The [standalone order line editor](examples/order-line-editor/README.md) opens an order line, changes its quantity, and saves it using a protected object reference.

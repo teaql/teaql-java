@@ -78,6 +78,7 @@
         <module>teaql-android</module>
         <module>teaql-business-id-jdbc</module>
         <module>teaql-object-storage-s3</module>
+        <module>examples/order-line-editor</module>
         <module>examples/object-storage</module>
         <module>examples/http-resilience</module>
         <module>examples/committed-events</module>
