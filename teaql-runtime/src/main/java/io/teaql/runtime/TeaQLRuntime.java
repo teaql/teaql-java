@@ -14,6 +14,10 @@ import io.teaql.core.businessid.BusinessIdSchemaContributor;
 import io.teaql.core.businessid.BusinessIdService;
 import io.teaql.core.businessid.BusinessClock;
 import io.teaql.runtime.businessid.DefaultBusinessIdService;
+import io.teaql.core.reference.ObjectReferenceCodec;
+import io.teaql.core.reference.ObjectReferenceCodecFactory;
+import io.teaql.core.reference.ObjectReferenceErrorCode;
+import io.teaql.core.reference.ObjectReferenceException;
 import io.teaql.core.reference.RoundTripReferenceCodec;
 import io.teaql.core.reference.RoundTripReferenceProvider;
 import io.teaql.runtime.businessid.SystemBusinessClock;
@@ -42,6 +46,7 @@ public class TeaQLRuntime implements AutoCloseable {
     private final BusinessIdService businessIdService;
     private final BusinessIdSchemaContributor businessIdSchemaContributor;
     private final BusinessIdKeyProvider businessIdKeyProvider;
+    private final ObjectReferenceCodec objectReferenceCodec;
     private final RoundTripReferenceCodec roundTripReferenceCodec;
     private final BusinessClock businessClock;
     private final CommittedMutationRecorder committedMutationRecorder;
@@ -54,6 +59,7 @@ public class TeaQLRuntime implements AutoCloseable {
             java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private TeaQLRuntime(Builder builder) {
+        this.objectReferenceCodec = builder.resolveObjectReferenceCodec();
         this.metadata = builder.metadata;
         this.registry = builder.registry != null ? builder.registry : new DefaultDataServiceRegistry();
         this.queryPolicy = builder.queryPolicy;
@@ -162,6 +168,10 @@ public class TeaQLRuntime implements AutoCloseable {
 
     BusinessIdKeyProvider getBusinessIdKeyProvider() {
         return businessIdKeyProvider;
+    }
+
+    ObjectReferenceCodec getObjectReferenceCodec() {
+        return objectReferenceCodec;
     }
 
     RoundTripReferenceCodec getRoundTripReferenceCodec() {
@@ -2031,6 +2041,8 @@ public class TeaQLRuntime implements AutoCloseable {
         private BusinessIdService businessIdService;
         private BusinessIdSchemaContributor businessIdSchemaContributor;
         private BusinessIdKeyProvider businessIdKeyProvider;
+        private boolean objectReferencesEnabled;
+        private ObjectReferenceCodec objectReferenceCodec;
         private RoundTripReferenceProvider roundTripReferenceProvider;
         private BusinessClock businessClock = SystemBusinessClock.INSTANCE;
         private CommittedMutationRecorder committedMutationRecorder;
@@ -2116,6 +2128,38 @@ public class TeaQLRuntime implements AutoCloseable {
         }
 
         /** Installs context-bound identity serialization without coupling it to a Web framework. */
+        public Builder enableObjectReferences() {
+            this.objectReferencesEnabled = true;
+            return this;
+        }
+
+        public Builder objectReferenceCodec(ObjectReferenceCodec codec) {
+            this.objectReferenceCodec = Objects.requireNonNull(codec, "codec");
+            return this;
+        }
+
+        private ObjectReferenceCodec resolveObjectReferenceCodec() {
+            if (objectReferenceCodec != null || !objectReferencesEnabled) {
+                return objectReferenceCodec;
+            }
+            try {
+                Iterator<ObjectReferenceCodecFactory> providers =
+                        ServiceLoader.load(ObjectReferenceCodecFactory.class).iterator();
+                if (!providers.hasNext()) {
+                    throw new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_CONFIGURATION);
+                }
+                ObjectReferenceCodecFactory factory = providers.next();
+                if (providers.hasNext()) {
+                    throw new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_CONFIGURATION);
+                }
+                ObjectReferenceCodec codec = factory.create();
+                if (codec != null) return codec;
+            } catch (ServiceConfigurationError error) {
+                throw new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_CONFIGURATION);
+            }
+            throw new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_CONFIGURATION);
+        }
+
         public Builder roundTripReferenceProvider(RoundTripReferenceProvider provider) {
             this.roundTripReferenceProvider = java.util.Objects.requireNonNull(provider, "provider");
             return this;

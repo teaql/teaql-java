@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.io.IOException;
+import io.teaql.core.reference.ObjectReferenceException;
+import static io.teaql.core.reference.ObjectReferenceErrorCode.REFERENCE_DUPLICATE_MEMBER;
 import java.math.BigDecimal;
 
 /** Logical scalar wire rules, local to model entities; never global mapper coercion. */
@@ -89,6 +91,10 @@ final class ModelScalarJson {
 
     /** Preserve numeric tokens before narrowing, without changing reader/mapper flags. */
     static JsonNode readTree(JsonParser parser) throws IOException {
+        return readTree(parser, false);
+    }
+
+    static JsonNode readTree(JsonParser parser, boolean checkDuplicateMembers) throws IOException {
         JsonToken token = parser.currentToken();
         if (token == null) token = parser.nextToken();
         if (token == null) throw JsonMappingException.from((JsonParser) null, "Expected a model JSON value");
@@ -97,13 +103,25 @@ final class ModelScalarJson {
                 var object = NODES.objectNode();
                 while (parser.nextToken() != JsonToken.END_OBJECT) {
                     if (parser.currentToken() != JsonToken.FIELD_NAME) throw JsonMappingException.from((JsonParser) null, "Expected a model JSON field");
-                    String name = parser.currentName(); parser.nextToken(); object.set(name, readTree(parser));
+                    String name = parser.currentName();
+                    if (checkDuplicateMembers && object.has(name)) {
+                        var cause = new ObjectReferenceException(REFERENCE_DUPLICATE_MEMBER);
+                        var error = ProtectedEntityJson.mappingFailure(cause);
+                        error.prependPath(Object.class, name);
+                        throw error;
+                    }
+                    parser.nextToken();
+                    try { object.set(name, readTree(parser, checkDuplicateMembers)); }
+                    catch (JsonMappingException error) { error.prependPath(Object.class, name); throw error; }
                 }
                 yield object;
             }
             case START_ARRAY -> {
                 var array = NODES.arrayNode();
-                while (parser.nextToken() != JsonToken.END_ARRAY) array.add(readTree(parser));
+                while (parser.nextToken() != JsonToken.END_ARRAY) {
+                    try { array.add(readTree(parser, checkDuplicateMembers)); }
+                    catch (JsonMappingException error) { error.prependPath(Object[].class, array.size()); throw error; }
+                }
                 yield array;
             }
             case VALUE_NUMBER_INT -> switch (parser.getNumberType()) {
