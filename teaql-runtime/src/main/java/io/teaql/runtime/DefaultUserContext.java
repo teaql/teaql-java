@@ -21,6 +21,7 @@ import io.teaql.core.businessid.BusinessIdSchemaContributor;
 import io.teaql.core.businessid.BusinessIdService;
 import io.teaql.runtime.businessid.DefaultBusinessIdProfileFactory;
 import io.teaql.runtime.businessid.SystemBusinessClock;
+import io.teaql.core.reference.ObjectReferenceCodec;
 import io.teaql.core.reference.RoundTripReferenceCodec;
 
 public class DefaultUserContext implements UserContext, OptNullBasicTypeFromObjectGetter<String>, Cloneable {
@@ -186,6 +187,9 @@ public class DefaultUserContext implements UserContext, OptNullBasicTypeFromObje
     public <T> T capability(Class<T> capabilityType) {
         if (capabilityType == null) {
             return null;
+        }
+        if (capabilityType == ObjectReferenceCodec.class) {
+            return runtime == null ? null : capabilityType.cast(runtime.getObjectReferenceCodec());
         }
         Object value = getObj(capabilityType.getName());
         if (value == null && capabilityType == RuntimeTelemetry.class) {

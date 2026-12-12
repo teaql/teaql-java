@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.teaql.core.checker.ObjectLocation;
+import io.teaql.core.reference.ObjectReferenceErrorCode;
+import io.teaql.core.reference.ObjectReferenceException;
 import io.teaql.core.BaseEntity;
 import io.teaql.core.Entity;
 import io.teaql.core.EntityStatus;
@@ -76,12 +80,42 @@ final class TypedEntityJsonDeserializer extends JsonDeserializer<BaseEntity> {
     }
 
     @Override public BaseEntity deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+        var protection = (ProtectedEntityJson.Binding) context.getAttribute(ProtectedEntityJson.Binding.class);
+        var location = (ObjectLocation) context.getAttribute(ProtectedEntityJson.LOCATION);
+        if (protection != null) {
+            var stream = parser.getParsingContext();
+            location = ProtectedEntityJson.location(parser.isExpectedStartObjectToken() ? stream.getParent() : stream, location);
+        }
         boolean strictDuplicates = parser.isEnabled(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
         JsonNode node;
-        parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-        try { node = ModelScalarJson.readTree(parser); }
-        finally { if (!strictDuplicates) parser.disable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION); }
-        if (!node.isObject()) return context.reportInputMismatch(target, "Expected a model entity object");
+        if (protection == null) {
+            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            try { node = ModelScalarJson.readTree(parser); }
+            finally { if (!strictDuplicates) parser.disable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION); }
+        } else {
+            // Inspect all nested tokens before Jackson's object tree can overwrite duplicates.
+            try {
+                node = ModelScalarJson.readTree(parser, true);
+            } catch (com.fasterxml.jackson.core.JsonParseException error) {
+                // A host may already enforce duplicates at the streaming level.
+                if (!strictDuplicates || !error.getOriginalMessage().startsWith("Duplicate field ")) throw error;
+                throw ProtectedEntityJson.mappingFailure(new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_DUPLICATE_MEMBER));
+            }
+        }
+        if (!node.isObject()) {
+            if (protection != null && node.isIntegralNumber())
+                throw ProtectedEntityJson.mappingFailure(new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_RAW_IDENTITY));
+            return context.reportInputMismatch(target, "Expected a model entity object");
+        }
+        boolean restored = false;
+        if (protection != null) {
+            try {
+                restored = protection.policy().restoreIdentity(protection.context(), protection.modelType(target), layout,
+                        (ObjectNode) node, protection.modeAt().apply(location));
+            } catch (ObjectReferenceException error) {
+                throw ProtectedEntityJson.mappingFailure(error);
+            }
+        }
         List<String> members = new ArrayList<>();
         var names = node.fieldNames();
         while (names.hasNext()) {
@@ -138,7 +172,8 @@ final class TypedEntityJsonDeserializer extends JsonDeserializer<BaseEntity> {
                     List<Entity> children = new ArrayList<>(value.size());
                     for (JsonNode child : value) {
                         if (child.isNull()) return context.reportInputMismatch(target, "Null relation-list element: %s", name);
-                        try { children.add(parser.getCodec().treeToValue(child, binding.element())); }
+                        try { children.add(convert(parser, context, child, binding.element(),
+                                location == null ? null : location.member(binding.member()).element(children.size()))); }
                         catch (JsonMappingException error) {
                             error.prependPath(children, children.size()); error.prependPath(target, name); throw error;
                         }
@@ -147,7 +182,8 @@ final class TypedEntityJsonDeserializer extends JsonDeserializer<BaseEntity> {
                 }
             } else if (ModelScalarJson.supports(binding.type())) converted = ModelScalarJson.read(value, binding.type(), target, name);
             else {
-                try { converted = parser.getCodec().treeToValue(value, binding.type()); }
+                try { converted = convert(parser, context, value, binding.type(),
+                        location == null ? null : location.member(binding.member())); }
                 catch (JsonMappingException error) { error.prependPath(target, name); throw error; }
             }
             if (binding.index() >= 0) entity.__internalHydrate(binding.member(), converted, binding.index());
@@ -156,8 +192,8 @@ final class TypedEntityJsonDeserializer extends JsonDeserializer<BaseEntity> {
         // Persistence state is derived from the hydrated identity, never accepted
         // as wire metadata or invented as mutation intent. Hydrate all members
         // first so JSON order cannot change the lifecycle or original version.
-        if (entity.getId() != null && entity.getVersion() != null && entity.getVersion() != 0) {
-            entity.set$status(entity.getVersion() > 0 ? EntityStatus.PERSISTED : EntityStatus.PERSISTED_DELETED);
+        if (entity.getId() != null && entity.getVersion() != null && (restored || entity.getVersion() != 0)) {
+            entity.set$status(entity.getVersion() >= 0 ? EntityStatus.PERSISTED : EntityStatus.PERSISTED_DELETED);
         } else if (entity.getId() != null && entity.getVersion() == null
                 && members.stream().allMatch(name -> BaseEntity.ID_PROPERTY.equals(name) || BaseEntity.VERSION_PROPERTY.equals(name))) {
             // Native FK stubs carry identity but no editable snapshot/version.
@@ -166,5 +202,16 @@ final class TypedEntityJsonDeserializer extends JsonDeserializer<BaseEntity> {
             entity.set$status(EntityStatus.REFER);
         }
         return entity;
+    }
+
+    private static <T> T convert(JsonParser parser, DeserializationContext context, JsonNode node, Class<T> type,
+                                 ObjectLocation location) throws IOException {
+        if (location == null) return parser.getCodec().treeToValue(node, type);
+        // An explicit null relation follows ordinary Jackson null handling; it has no object identity.
+        if (node.isNull()) return type.cast(context.findRootValueDeserializer(context.constructType(type)).getNullValue(context));
+        var previous = context.getAttribute(ProtectedEntityJson.LOCATION);
+        context.setAttribute(ProtectedEntityJson.LOCATION, location);
+        try { return context.readTreeAsValue(node, type); }
+        finally { context.setAttribute(ProtectedEntityJson.LOCATION, previous); }
     }
 }

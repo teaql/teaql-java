@@ -13,6 +13,10 @@ import io.teaql.core.i18n.Locale;
 import io.teaql.core.businessid.BusinessClock;
 import io.teaql.core.businessid.BusinessIdSchemaContributor;
 import io.teaql.core.businessid.BusinessIdService;
+import io.teaql.core.reference.ObjectReferenceCodec;
+import io.teaql.core.reference.ObjectReferenceErrorCode;
+import io.teaql.core.reference.ObjectReferenceException;
+import io.teaql.core.reference.ObjectReferenceIdentity;
 import io.teaql.core.reference.ResolvedRoundTripReference;
 import io.teaql.core.reference.ReferenceDocumentScope;
 import io.teaql.core.reference.RoundTripReferenceCodec;
@@ -344,6 +348,38 @@ public interface UserContext extends OptNullBasicTypeFromObjectGetter<String> {
             throw new TeaQLRuntimeException("BusinessClock capability is not registered");
         }
         return clock.businessDate(this);
+    }
+
+    private ObjectReferenceCodec objectReferences() {
+        ObjectReferenceCodec codec = capability(ObjectReferenceCodec.class);
+        if (codec == null) {
+            throw new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_UNAVAILABLE);
+        }
+        return codec;
+    }
+
+    default String protectObjectReference(String objectType, ObjectReferenceIdentity identity) {
+        try {
+            String reference = objectReferences().protect(this, objectType, identity);
+            if (reference != null && !reference.isEmpty()) return reference;
+        } catch (ObjectReferenceException typed) {
+            throw typed;
+        } catch (RuntimeException failure) {
+            // Third-party codecs may include identity data in their error message.
+        }
+        throw new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_PROTECT_FAILED);
+    }
+
+    default ObjectReferenceIdentity restoreObjectReference(String secureDocRef, String expectedObjectType) {
+        try {
+            ObjectReferenceIdentity identity = objectReferences().restore(this, secureDocRef, expectedObjectType);
+            if (identity != null) return identity;
+        } catch (ObjectReferenceException typed) {
+            throw typed;
+        } catch (RuntimeException failure) {
+            // Return a safe category rather than exposing implementation diagnostics.
+        }
+        throw new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_RESTORE_FAILED);
     }
 
     default RoundTripReferenceCodec roundTripReferences() {

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import io.teaql.core.BaseEntity;
+import io.teaql.core.FieldLayout;
+import io.teaql.core.reference.ObjectReferenceException;
 
 import java.io.IOException;
 import java.util.Map;
@@ -25,11 +27,15 @@ public class BaseEntityJsonSerializer extends JsonSerializer<BaseEntity> {
             gen.writeStartObject();
             var state = value.__internalLoadState();
             var layout = state.layout();
-            if (value.getId() != null) {
-                ModelScalarJson.writeField(value, layout.isGenerated() ? layout.jsonFieldName(BaseEntity.ID_PROPERTY) : BaseEntity.ID_PROPERTY, value.getId(), gen, serializers);
-            }
-            if (value.getVersion() != null) {
-                ModelScalarJson.writeField(value, layout.isGenerated() ? layout.jsonFieldName(BaseEntity.VERSION_PROPERTY) : BaseEntity.VERSION_PROPERTY, value.getVersion(), gen, serializers);
+            var binding = (ProtectedEntityJson.Binding) serializers.getAttribute(ProtectedEntityJson.Binding.class);
+            if (binding != null) {
+                try {
+                    binding.policy().writeIdentity(binding.context(), binding.modelType(value.getClass()), value, gen);
+                } catch (ObjectReferenceException error) {
+                    throw ProtectedEntityJson.mappingFailure(error);
+                }
+            } else {
+                writeNativeIdentity(value, gen, serializers, layout);
             }
             // A cycle retains the existing identity-only reference shape, without
             // recursively reserializing the same object's business fields.
@@ -70,6 +76,16 @@ public class BaseEntityJsonSerializer extends JsonSerializer<BaseEntity> {
             if (added) path.remove(value);
             // Retain an empty, value-free guard in this serialization provider,
             // so list rows reuse it rather than allocating one set per entity.
+        }
+    }
+
+    private static void writeNativeIdentity(BaseEntity value, JsonGenerator gen, SerializerProvider serializers,
+                                            FieldLayout layout) throws IOException {
+        if (value.getId() != null) {
+            ModelScalarJson.writeField(value, layout.isGenerated() ? layout.jsonFieldName(BaseEntity.ID_PROPERTY) : BaseEntity.ID_PROPERTY, value.getId(), gen, serializers);
+        }
+        if (value.getVersion() != null) {
+            ModelScalarJson.writeField(value, layout.isGenerated() ? layout.jsonFieldName(BaseEntity.VERSION_PROPERTY) : BaseEntity.VERSION_PROPERTY, value.getVersion(), gen, serializers);
         }
     }
 
