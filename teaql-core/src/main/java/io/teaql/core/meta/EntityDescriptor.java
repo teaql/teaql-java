@@ -40,6 +40,7 @@ public class EntityDescriptor {
      * java type
      */
     private Class<? extends Entity> targetType;
+    private String ksmlType;
 
     private Supplier<? extends Entity> entitySupplier;
 
@@ -153,6 +154,17 @@ public class EntityDescriptor {
 
     public String getType() {
         return type;
+    }
+
+    /** Canonical model element name for protocol bindings shared across generated languages. */
+    public String getKsmlType() {
+        return ksmlType != null ? ksmlType : io.teaql.core.utils.NamingCase.toUnderlineCase(type);
+    }
+
+    /** Preserve the original KSML spelling when it cannot be reconstructed from the runtime name. */
+    public void setKsmlType(String name) {
+        if (name == null || name.isEmpty()) throw new IllegalArgumentException("Missing KSML type name");
+        ksmlType = name;
     }
 
     public void setType(String pType) {

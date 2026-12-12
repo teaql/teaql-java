@@ -15,6 +15,8 @@ public class BaseEntityJsonDeserializer extends JsonDeserializer<BaseEntity> {
     @Override
     public BaseEntity deserialize(JsonParser parser, DeserializationContext context)
             throws IOException {
+        if (context.getAttribute(ProtectedEntityJson.Binding.class) != null)
+            throw ProtectedEntityJson.mappingFailure(ProtectedEntityJson.unavailable());
         JsonNode node = parser.getCodec().readTree(parser);
         BaseEntity entity = new BaseEntity();
         Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
