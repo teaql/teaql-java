@@ -241,13 +241,7 @@ public final class DuckDbModelCheckedCommittedTarget {
             requirePhysical(sql, mapping, physical, null, null);
             if (value.isNull()) return new Field(mapping.column(), null, Kind.SCALAR);
             long number = canonicalLong(value, "integer field has wrong type");
-            if (type == Integer.class || type == int.class) {
-                if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) throw invalid("integer overflows field");
-            } else if (type == Short.class || type == short.class) {
-                if (number < Short.MIN_VALUE || number > Short.MAX_VALUE) throw invalid("integer overflows field");
-            } else if (type == Byte.class || type == byte.class) {
-                if (number < Byte.MIN_VALUE || number > Byte.MAX_VALUE) throw invalid("integer overflows field");
-            }
+            validateIntegerRange(type, number);
             return new Field(mapping.column(), number, Kind.SCALAR);
         }
         if (type == BigDecimal.class) {
@@ -298,6 +292,20 @@ public final class DuckDbModelCheckedCommittedTarget {
         throw invalid("unsupported modeled field type");
     }
 
+    private static void validateIntegerRange(Class<?> type, long number) {
+        if (type == Integer.class || type == int.class) {
+            if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) throw invalid("integer overflows field");
+            return;
+        }
+        if (type == Short.class || type == short.class) {
+            if (number < Short.MIN_VALUE || number > Short.MAX_VALUE) throw invalid("integer overflows field");
+            return;
+        }
+        if (type == Byte.class || type == byte.class) {
+        if (number < Byte.MIN_VALUE || number > Byte.MAX_VALUE) throw invalid("integer overflows field");
+        }
+    }
+
     private static void applyOne(SqlExecutionAdapter sql, Mutation mutation) {
         String table = quoted(mutation.table());
         String idColumn = quoted(mutation.idColumn());
@@ -311,6 +319,17 @@ public final class DuckDbModelCheckedCommittedTarget {
             throw new Failure("VERSION_CONFLICT", "committed-event predecessor version mismatch");
         }
         List<Object> args = new ArrayList<>();
+        writeMutation(mutation, idColumn, versionColumn, args, sql, table);
+        verifyReadback(sql, mutation);
+    }
+
+    private static void writeMutation(
+            Mutation mutation,
+            String idColumn,
+            String versionColumn,
+            List<Object> args,
+            SqlExecutionAdapter sql,
+            String table) {
         if ("create".equals(mutation.operation())) {
             List<String> columns = new ArrayList<>(List.of(idColumn, versionColumn));
             List<String> binds = new ArrayList<>(List.of("?", "?"));
@@ -325,22 +344,21 @@ public final class DuckDbModelCheckedCommittedTarget {
                     + ") VALUES (" + String.join(", ", binds) + ")", args.toArray()) != 1) {
                 throw new Failure("TARGET_FAILURE", "committed target insert count mismatch");
             }
-        } else {
-            List<String> assignments = new ArrayList<>(List.of(versionColumn + " = ?"));
-            args.add(mutation.committedVersion());
-            for (Field field : mutation.fields()) {
-                assignments.add(quoted(field.column()) + " = " + field.bindExpression());
-                args.add(field.value());
-            }
-            args.add(mutation.id());
-            args.add(mutation.baseVersion());
-            int changed = sql.update("UPDATE " + table + " SET " + String.join(", ", assignments)
-                    + " WHERE " + idColumn + " = ? AND " + versionColumn + " = ?", args.toArray());
-            if (changed != 1) {
-                throw new Failure("VERSION_CONFLICT", "committed-event predecessor version mismatch");
-            }
+            return;
         }
-        verifyReadback(sql, mutation);
+        List<String> assignments = new ArrayList<>(List.of(versionColumn + " = ?"));
+        args.add(mutation.committedVersion());
+        for (Field field : mutation.fields()) {
+            assignments.add(quoted(field.column()) + " = " + field.bindExpression());
+            args.add(field.value());
+        }
+        args.add(mutation.id());
+        args.add(mutation.baseVersion());
+        int changed = sql.update("UPDATE " + table + " SET " + String.join(", ", assignments)
+                + " WHERE " + idColumn + " = ? AND " + versionColumn + " = ?", args.toArray());
+        if (changed != 1) {
+            throw new Failure("VERSION_CONFLICT", "committed-event predecessor version mismatch");
+        }
     }
 
     private static void verifyReadback(SqlExecutionAdapter sql, Mutation mutation) {
@@ -412,14 +430,7 @@ public final class DuckDbModelCheckedCommittedTarget {
     private static void requirePhysical(SqlExecutionAdapter sql, Mapping mapping,
             String expectedType, Integer precision, Integer scale) {
         String declared = mapping.declaredType().trim().toUpperCase(java.util.Locale.ROOT);
-        if (expectedType.equals("TIMESTAMP WITH TIME ZONE")) {
-            if (!declared.equals("TIMESTAMPTZ") && !declared.equals(expectedType)) {
-                throw invalid("model Instant column is not an absolute timestamp");
-            }
-        } else if (!expectedType.equals("DECIMAL") && !expectedType.equals("VARCHAR")
-                && !declared.equals(expectedType)) {
-            throw invalid("modeled SQL type does not match field kind");
-        }
+        validateColumnType(expectedType, declared);
         List<Map<String, Object>> rows = sql.queryForList(
                 "SELECT data_type, numeric_precision, numeric_scale FROM information_schema.columns "
                         + "WHERE table_name = ? AND column_name = ?",
@@ -434,6 +445,19 @@ public final class DuckDbModelCheckedCommittedTarget {
         if (precision != null && (number(row.get("numeric_precision")) != precision
                 || number(row.get("numeric_scale")) != scale)) {
             throw invalid("physical Decimal precision/scale differs from model");
+        }
+    }
+
+    private static void validateColumnType(String expectedType, String declared) {
+        if (expectedType.equals("TIMESTAMP WITH TIME ZONE")) {
+            if (!declared.equals("TIMESTAMPTZ") && !declared.equals(expectedType)) {
+                throw invalid("model Instant column is not an absolute timestamp");
+            }
+            return;
+        }
+        if (!expectedType.equals("DECIMAL") && !expectedType.equals("VARCHAR")
+         && !declared.equals(expectedType)) {
+        throw invalid("modeled SQL type does not match field kind");
         }
     }
 

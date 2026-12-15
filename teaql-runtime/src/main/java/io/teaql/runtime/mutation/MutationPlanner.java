@@ -84,13 +84,15 @@ public class MutationPlanner {
             if (value instanceof Entity relEntity) {
                 mergeSingleRelatedEntity(relEntity, targetRoot);
                 mergeRelatedEntityRoots(relEntity, targetRoot);
-            } else if (value instanceof Collection<?> collection) {
-                for (Object item : collection) {
-                    if (item instanceof Entity relEntity) {
-                        mergeSingleRelatedEntity(relEntity, targetRoot);
-                        mergeRelatedEntityRoots(relEntity, targetRoot);
-                    }
-                }
+                continue;
+            }
+            if (value instanceof Collection<?> collection) {
+            for (Object item : collection) {
+             if (item instanceof Entity relEntity) {
+                 mergeSingleRelatedEntity(relEntity, targetRoot);
+                 mergeRelatedEntityRoots(relEntity, targetRoot);
+             }
+            }
             }
         }
     }
@@ -118,12 +120,14 @@ public class MutationPlanner {
             Object value = entity.getProperty(prop.getName());
             if (value instanceof Entity relEntity) {
                 collectRealEntities(relEntity, realEntities);
-            } else if (value instanceof Collection<?> collection) {
-                for (Object item : collection) {
-                    if (item instanceof Entity relEntity) {
-                        collectRealEntities(relEntity, realEntities);
-                    }
-                }
+                continue;
+            }
+            if (value instanceof Collection<?> collection) {
+            for (Object item : collection) {
+             if (item instanceof Entity relEntity) {
+                 collectRealEntities(relEntity, realEntities);
+             }
+            }
             }
         }
     }
@@ -170,9 +174,9 @@ public class MutationPlanner {
             boolean isNew = newKeys.contains(key) || key.id() == null;
             if (isNew) {
                 insertBatches.computeIfAbsent(key.entity(), k -> new ArrayList<>()).add(key);
-            } else {
-                updateBatches.computeIfAbsent(key.entity(), k -> new ArrayList<>()).add(key);
+                continue;
             }
+            updateBatches.computeIfAbsent(key.entity(), k -> new ArrayList<>()).add(key);
         }
 
         // 3. Execute Inserts

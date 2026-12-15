@@ -178,18 +178,29 @@ public final class AeadRoundTripReferenceProvider implements RoundTripReferenceP
             String expectedEntityType) {
         requireText(expectedEntityType);
         ResolvedRoundTripReference resolved;
+        resolved = resolveReference(reference, expectedEntityType, principal, scope);
+        authorization.authorize(context, principal, scope, resolved.identity());
+        return resolved;
+    }
+
+    private ResolvedRoundTripReference resolveReference(
+            ExternalEntityReference reference,
+            String expectedEntityType,
+            TrustedReferencePrincipal principal,
+            ReferenceDocumentScope scope) {
+        ResolvedRoundTripReference resolved;
         if (mode == ReferenceMode.RAW && reference instanceof ExternalEntityReference.Raw raw) {
             resolved = new ResolvedRoundTripReference(
                     new InternalEntityIdentity(expectedEntityType, raw.id(), raw.version()),
                     ReferenceMode.RAW, null, null, null);
-        } else if (mode == ReferenceMode.GOVERNED
-                && reference instanceof ExternalEntityReference.Governed governed) {
-            resolved = resolveGoverned(principal, scope, governed.token(), expectedEntityType);
-        } else {
-            throw invalid(null);
+            return resolved;
         }
-        authorization.authorize(context, principal, scope, resolved.identity());
-        return resolved;
+        if (mode == ReferenceMode.GOVERNED
+         && reference instanceof ExternalEntityReference.Governed governed) {
+            resolved = resolveGoverned(principal, scope, governed.token(), expectedEntityType);
+            return resolved;
+        }
+        throw invalid(null);
     }
 
     private ResolvedRoundTripReference resolveGoverned(

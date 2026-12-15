@@ -61,9 +61,15 @@ final class TypedEntityJsonDeserializer extends JsonDeserializer<BaseEntity> {
                     Objects.requireNonNull(element, "Typed JSON relation element type");
                 }
                 Binding binding = new Binding(property.getName(), type, index == null ? -1 : index, element);
-                if (index != null) fields.putIfAbsent(index, binding);
-                else if (layout.relationNames().contains(property.getName())) named.putIfAbsent(property.getName(), binding);
-                else throw new IllegalArgumentException("Metadata is outside the installed field layout: " + property.getName());
+                if (index != null) {
+                    fields.putIfAbsent(index, binding);
+                    continue;
+                }
+                if (layout.relationNames().contains(property.getName())) {
+                    named.putIfAbsent(property.getName(), binding);
+                    continue;
+                }
+                throw new IllegalArgumentException("Metadata is outside the installed field layout: " + property.getName());
             }
         }
         if (fields.size() != layout.indexes().size()) throw new IllegalArgumentException("Incomplete typed JSON field metadata: " + target.getName());
@@ -88,20 +94,7 @@ final class TypedEntityJsonDeserializer extends JsonDeserializer<BaseEntity> {
         }
         boolean strictDuplicates = parser.isEnabled(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
         JsonNode node;
-        if (protection == null) {
-            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-            try { node = ModelScalarJson.readTree(parser); }
-            finally { if (!strictDuplicates) parser.disable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION); }
-        } else {
-            // Inspect all nested tokens before Jackson's object tree can overwrite duplicates.
-            try {
-                node = ModelScalarJson.readTree(parser, true);
-            } catch (com.fasterxml.jackson.core.JsonParseException error) {
-                // A host may already enforce duplicates at the streaming level.
-                if (!strictDuplicates || !error.getOriginalMessage().startsWith("Duplicate field ")) throw error;
-                throw ProtectedEntityJson.mappingFailure(new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_DUPLICATE_MEMBER));
-            }
-        }
+        node = readTree(protection, parser, strictDuplicates);
         if (!node.isObject()) {
             if (protection != null && node.isIntegralNumber())
                 throw ProtectedEntityJson.mappingFailure(new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_RAW_IDENTITY));
@@ -165,43 +158,87 @@ final class TypedEntityJsonDeserializer extends JsonDeserializer<BaseEntity> {
             }
             Binding binding = binding(name);
             Object converted;
-            if (binding.element() != null) {
-                if (value.isNull()) converted = null;
-                else {
-                    if (!value.isArray()) return context.reportInputMismatch(target, "Expected relation array: %s", name);
-                    List<Entity> children = new ArrayList<>(value.size());
-                    for (JsonNode child : value) {
-                        if (child.isNull()) return context.reportInputMismatch(target, "Null relation-list element: %s", name);
-                        try { children.add(convert(parser, context, child, binding.element(),
-                                location == null ? null : location.member(binding.member()).element(children.size()))); }
-                        catch (JsonMappingException error) {
-                            error.prependPath(children, children.size()); error.prependPath(target, name); throw error;
-                        }
-                    }
-                    converted = SmartList.takeOwnership(children);
-                }
-            } else if (ModelScalarJson.supports(binding.type())) converted = ModelScalarJson.read(value, binding.type(), target, name);
-            else {
-                try { converted = convert(parser, context, value, binding.type(),
-                        location == null ? null : location.member(binding.member())); }
-                catch (JsonMappingException error) { error.prependPath(target, name); throw error; }
+            converted = convertProperty(binding, value, context, name, parser, location);
+            if (binding.index() >= 0) {
+                entity.__internalHydrate(binding.member(), converted, binding.index());
+                continue;
             }
-            if (binding.index() >= 0) entity.__internalHydrate(binding.member(), converted, binding.index());
-            else entity.__internalSet(binding.member(), converted);
+            entity.__internalSet(binding.member(), converted);
         }
         // Persistence state is derived from the hydrated identity, never accepted
         // as wire metadata or invented as mutation intent. Hydrate all members
         // first so JSON order cannot change the lifecycle or original version.
+        restoreStatus(entity, restored, members);
+        return entity;
+    }
+
+    private JsonNode readTree(ProtectedEntityJson.Binding protection, JsonParser parser, boolean strictDuplicates) throws IOException {
+        JsonNode node;
+        if (protection == null) {
+            parser.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            try { node = ModelScalarJson.readTree(parser); }
+            finally { if (!strictDuplicates) parser.disable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION); }
+            return node;
+        }
+        // Inspect all nested tokens before Jackson's object tree can overwrite duplicates.
+        try {
+            node = ModelScalarJson.readTree(parser, true);
+        } catch (com.fasterxml.jackson.core.JsonParseException error) {
+            // A host may already enforce duplicates at the streaming level.
+            if (!strictDuplicates || !error.getOriginalMessage().startsWith("Duplicate field ")) throw error;
+            throw ProtectedEntityJson.mappingFailure(new ObjectReferenceException(ObjectReferenceErrorCode.REFERENCE_DUPLICATE_MEMBER));
+        }
+        return node;
+    }
+
+    private Object convertProperty(
+            Binding binding,
+            JsonNode value,
+            DeserializationContext context,
+            String name,
+            JsonParser parser,
+            ObjectLocation location) throws IOException {
+        Object converted;
+        if (binding.element() != null) {
+            if (value.isNull()) {
+                converted = null;
+                return converted;
+            }
+            if (!value.isArray()) return context.reportInputMismatch(target, "Expected relation array: %s", name);
+            List<Entity> children = new ArrayList<>(value.size());
+            for (JsonNode child : value) {
+                if (child.isNull()) return context.reportInputMismatch(target, "Null relation-list element: %s", name);
+                try { children.add(convert(parser, context, child, binding.element(),
+                        location == null ? null : location.member(binding.member()).element(children.size()))); }
+                catch (JsonMappingException error) {
+                    error.prependPath(children, children.size()); error.prependPath(target, name); throw error;
+                }
+            }
+            converted = SmartList.takeOwnership(children);
+            return converted;
+        }
+        if (ModelScalarJson.supports(binding.type())) {
+            converted = ModelScalarJson.read(value, binding.type(), target, name);
+            return converted;
+        }
+        try { converted = convert(parser, context, value, binding.type(),
+                location == null ? null : location.member(binding.member())); }
+        catch (JsonMappingException error) { error.prependPath(target, name); throw error; }
+        return converted;
+    }
+
+    private void restoreStatus(BaseEntity entity, boolean restored, List<String> members) {
         if (entity.getId() != null && entity.getVersion() != null && (restored || entity.getVersion() != 0)) {
             entity.set$status(entity.getVersion() >= 0 ? EntityStatus.PERSISTED : EntityStatus.PERSISTED_DELETED);
-        } else if (entity.getId() != null && entity.getVersion() == null
-                && members.stream().allMatch(name -> BaseEntity.ID_PROPERTY.equals(name) || BaseEntity.VERSION_PROPERTY.equals(name))) {
-            // Native FK stubs carry identity but no editable snapshot/version.
-            // Retain that reference-only contract across JSON without loading
-            // target details, validating them as a new entity, or permitting edits.
-            entity.set$status(EntityStatus.REFER);
+            return;
         }
-        return entity;
+        if (entity.getId() != null && entity.getVersion() == null
+         && members.stream().allMatch(name -> BaseEntity.ID_PROPERTY.equals(name) || BaseEntity.VERSION_PROPERTY.equals(name))) {
+        // Native FK stubs carry identity but no editable snapshot/version.
+        // Retain that reference-only contract across JSON without loading
+        // target details, validating them as a new entity, or permitting edits.
+        entity.set$status(EntityStatus.REFER);
+        }
     }
 
     private static <T> T convert(JsonParser parser, DeserializationContext context, JsonNode node, Class<T> type,

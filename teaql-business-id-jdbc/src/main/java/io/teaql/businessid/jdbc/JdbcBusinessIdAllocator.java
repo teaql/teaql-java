@@ -265,33 +265,34 @@ public final class JdbcBusinessIdAllocator
                             "Expected one inserted Business ID row for " + scopeKey
                                     + ", inserted " + inserted);
                 }
-            } else {
-                Map<String, Object> row = rows.get(0);
-                long current = number(row, "current_value");
-                long version = number(row, "version");
-                if (current < 0 || version < 1) {
-                    throw new IllegalStateException(
-                            "Invalid Business ID sequence row for " + scopeKey);
-                }
-                if (current >= plan.maximumSequence()) {
-                    throw new BusinessIdException(
-                            BusinessIdErrorCode.BUSINESS_ID_RANGE_EXHAUSTED,
-                            "Business ID range exhausted for " + scopeKey);
-                }
-                long next = current + 1;
-                int updated = database.executeUpdate(
-                        "UPDATE " + table
-                                + " SET current_value = ?, version = version + 1, updated_at = ?"
-                                + " WHERE scope_key = ? AND version = ? AND current_value = ?",
-                        new Object[]{next, updatedAt, scopeKey, version, current});
-                if (updated == 1) {
-                    return new BusinessIdAllocation(plan.scope(), next);
-                }
-                if (updated != 0) {
-                    throw new IllegalStateException(
-                            "Expected at most one updated Business ID row for " + scopeKey
-                                    + ", updated " + updated);
-                }
+                java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+                continue;
+            }
+            Map<String, Object> row = rows.get(0);
+            long current = number(row, "current_value");
+            long version = number(row, "version");
+            if (current < 0 || version < 1) {
+                throw new IllegalStateException(
+                        "Invalid Business ID sequence row for " + scopeKey);
+            }
+            if (current >= plan.maximumSequence()) {
+                throw new BusinessIdException(
+                        BusinessIdErrorCode.BUSINESS_ID_RANGE_EXHAUSTED,
+                        "Business ID range exhausted for " + scopeKey);
+            }
+            long next = current + 1;
+            int updated = database.executeUpdate(
+                    "UPDATE " + table
+                            + " SET current_value = ?, version = version + 1, updated_at = ?"
+                            + " WHERE scope_key = ? AND version = ? AND current_value = ?",
+                    new Object[]{next, updatedAt, scopeKey, version, current});
+            if (updated == 1) {
+                return new BusinessIdAllocation(plan.scope(), next);
+            }
+            if (updated != 0) {
+                throw new IllegalStateException(
+                        "Expected at most one updated Business ID row for " + scopeKey
+                                + ", updated " + updated);
             }
             java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
         }

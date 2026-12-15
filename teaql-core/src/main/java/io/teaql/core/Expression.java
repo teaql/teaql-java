@@ -18,8 +18,6 @@ public interface Expression extends PropertyAware {
         if (!Character.isDigit(c)) {
             return key + "0";
         }
-        else {
-            return key.substring(0, key.length() - 1) + (char) (c + 1);
-        }
+        return key.substring(0, key.length() - 1) + (char) (c + 1);
     }
 }

@@ -164,7 +164,9 @@ public final class CheckerMessageRendering {
         for (var step : steps) {
             if (step instanceof HashLocation hash) {
                 if (!path.isEmpty()) path.append('.'); path.append(hash.getMember());
-            } else if (step instanceof ArrayLocation array) path.append('[').append(array.getIndex()).append(']');
+                continue;
+            }
+            if (step instanceof ArrayLocation array) path.append('[').append(array.getIndex()).append(']');
         }
         return path.toString();
     }

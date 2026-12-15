@@ -103,8 +103,11 @@ public final class CheckerInvocation implements AutoCloseable {
 
     public void attribute(String key, Object value) {
         if (!isScopedAttribute(key)) throw new IllegalArgumentException("Not a Checker invocation attribute");
-        if (value == null) attributes.remove(key);
-        else attributes.put(key, value);
+        if (value == null) {
+            attributes.remove(key);
+            return;
+        }
+        attributes.put(key, value);
     }
 
     /** Adapts Checker helpers even when an application supplies its own UserContext implementation. */
@@ -115,8 +118,11 @@ public final class CheckerInvocation implements AutoCloseable {
 
     public static void attribute(UserContext context, String key, Object value) {
         CheckerInvocation scope = current(context);
-        if (scope == null) context.putAttribute(key, value);
-        else scope.attribute(key, value);
+        if (scope == null) {
+            context.putAttribute(key, value);
+            return;
+        }
+        scope.attribute(key, value);
     }
 
     /** Last completed check on this synchronous execution thread; null means no receipt for this Context. */
@@ -141,12 +147,19 @@ public final class CheckerInvocation implements AutoCloseable {
         } finally {
             // Diagnostic copy/cast failure must not strand this invocation or
             // retain the graph after a Checker exception on a reusable worker.
-            if (parent == null) ACTIVE.remove();
-            else ACTIVE.set(parent);
+            restoreParent();
             attributes.clear();
             if (diagnosticSecrets != null) diagnosticSecrets.clear();
             presentationWarnings.clear();
             closed = true;
         }
+    }
+
+    private void restoreParent() {
+        if (parent == null) {
+            ACTIVE.remove();
+            return;
+        }
+        ACTIVE.set(parent);
     }
 }

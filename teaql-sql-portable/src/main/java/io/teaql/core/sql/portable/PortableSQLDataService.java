@@ -413,33 +413,7 @@ public class PortableSQLDataService implements DataServiceExecutor, QueryExecuto
         }
         SmartList<Entity> children = new SmartList<>();
 
-        if (probe) {
-            addTopNTelemetry(childTempRequest, dataSet.size(), slice.getSize(), configuredThreshold,
-                    "probe", dataSet.size());
-            for (Entity parent : dataSet) {
-                io.teaql.core.internal.TempRequest probeRequest =
-                        SqlDiagnosticRequest.forRelation(childRequest, intent, origin, relation.getName());
-                selectRelationAttachmentKey(probeRequest, reverseProperty.getName());
-                probeRequest.setPartitionProperty(null);
-                ensureStableEntityIdOrder(probeRequest);
-                probeRequest.appendSearchCriteria(
-                        probeRequest.createBasicSearchCriteria(
-                                reverseProperty.getName(), io.teaql.core.criteria.Operator.EQUAL, parent));
-                addTopNTelemetry(probeRequest, dataSet.size(), slice.getSize(), configuredThreshold,
-                        "probe", dataSet.size());
-                userContext.internalExecuteForList(probeRequest).forEach(children::add);
-            }
-        } else {
-            if (boundedTopN) {
-                childTempRequest.setPartitionProperty(reverseProperty.getName());
-                addTopNTelemetry(childTempRequest, dataSet.size(), slice.getSize(), configuredThreshold,
-                        "window", 0);
-            }
-            childTempRequest.appendSearchCriteria(
-                    childTempRequest.createBasicSearchCriteria(
-                            reverseProperty.getName(), io.teaql.core.criteria.Operator.IN, dataSet));
-            userContext.internalExecuteForList(childTempRequest).forEach(children::add);
-        }
+        recordTopN(probe, childTempRequest, dataSet, slice, configuredThreshold, childRequest, intent, origin, relation, reverseProperty, userContext, children, boundedTopN);
 
         // All successful reverse selections have a view, including empty ones.
         // Build each resulting shape once, rather than copying its named set
@@ -473,6 +447,49 @@ public class PortableSQLDataService implements DataServiceExecutor, QueryExecuto
                 }
             }
         }
+    }
+
+    private void recordTopN(
+            boolean probe,
+            io.teaql.core.internal.TempRequest childTempRequest,
+            SmartList<Entity> dataSet,
+            Slice slice,
+            Integer configuredThreshold,
+            SearchRequest childRequest,
+            SqlIntentRedactions intent,
+            SearchRequest<?> origin,
+            Relation relation,
+            PropertyDescriptor reverseProperty,
+            UserContext userContext,
+            SmartList<Entity> children,
+            boolean boundedTopN) {
+        if (probe) {
+            addTopNTelemetry(childTempRequest, dataSet.size(), slice.getSize(), configuredThreshold,
+                    "probe", dataSet.size());
+            for (Entity parent : dataSet) {
+                io.teaql.core.internal.TempRequest probeRequest =
+                        SqlDiagnosticRequest.forRelation(childRequest, intent, origin, relation.getName());
+                selectRelationAttachmentKey(probeRequest, reverseProperty.getName());
+                probeRequest.setPartitionProperty(null);
+                ensureStableEntityIdOrder(probeRequest);
+                probeRequest.appendSearchCriteria(
+                        probeRequest.createBasicSearchCriteria(
+                                reverseProperty.getName(), io.teaql.core.criteria.Operator.EQUAL, parent));
+                addTopNTelemetry(probeRequest, dataSet.size(), slice.getSize(), configuredThreshold,
+                        "probe", dataSet.size());
+                userContext.internalExecuteForList(probeRequest).forEach(children::add);
+            }
+            return;
+        }
+        if (boundedTopN) {
+            childTempRequest.setPartitionProperty(reverseProperty.getName());
+            addTopNTelemetry(childTempRequest, dataSet.size(), slice.getSize(), configuredThreshold,
+                    "window", 0);
+        }
+        childTempRequest.appendSearchCriteria(
+                childTempRequest.createBasicSearchCriteria(
+                        reverseProperty.getName(), io.teaql.core.criteria.Operator.IN, dataSet));
+        userContext.internalExecuteForList(childTempRequest).forEach(children::add);
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -552,31 +569,7 @@ public class PortableSQLDataService implements DataServiceExecutor, QueryExecuto
         var trace = io.teaql.core.SqlExecutionTrace.mutation(entity, mutation.getTraceChain(), operation, mutation.intent())
                 .collecting(statements::add);
 
-        if (mutation.getAction() == EntityPersistenceMutation.Action.SAVE) {
-            if (entity.getId() == null) {
-                Long newId = repository.prepareId(context, entity);
-                ((BaseEntity) entity).__internalSet("id", newId);
-            }
-            if (entity.newItem()) {
-                ((BaseEntity) entity).__internalSet("version", 1L);
-                repository.createInternal(context, Collections.singletonList(entity), readbackIntent, trace);
-            } else if (entity.updateItem()) {
-                repository.updateInternal(context, Collections.singletonList(entity), readbackIntent, trace);
-                ((BaseEntity) entity).__internalSet("version", nextVersion);
-            } else if (entity.recoverItem()) {
-                repository.recoverInternal(context, Collections.singletonList(entity), readbackIntent, trace);
-                ((BaseEntity) entity).__internalSet("version", nextVersion);
-            }
-            if (entity instanceof BaseEntity) {
-                ((BaseEntity) entity).gotoNextStatus(EntityAction.PERSIST);
-            }
-        } else if (mutation.getAction() == EntityPersistenceMutation.Action.DELETE) {
-            repository.deleteInternal(context, Collections.singletonList(entity), readbackIntent, trace);
-            ((BaseEntity) entity).__internalSet("version", nextVersion);
-            if (entity instanceof BaseEntity) {
-                ((BaseEntity) entity).gotoNextStatus(EntityAction.PERSIST);
-            }
-        }
+        persistEntity(mutation, entity, repository, context, readbackIntent, trace, nextVersion);
 
         Entity persisted = null;
         if (entity.getId() != null
@@ -585,6 +578,57 @@ public class PortableSQLDataService implements DataServiceExecutor, QueryExecuto
             persisted = repository.loadPersistedById(context, entity.getId(), readbackIntent, trace.readback(mutation.intent()));
         }
         return new io.teaql.core.DefaultMutationResult(persisted, statements);
+    }
+
+    private void saveEntity(
+            Entity entity,
+            PortableSQLRepository repository,
+            UserContext context,
+            SqlIntentRedactions readbackIntent,
+            SqlExecutionTrace trace,
+            long nextVersion) {
+        if (entity.newItem()) {
+            ((BaseEntity) entity).__internalSet("version", 1L);
+            repository.createInternal(context, Collections.singletonList(entity), readbackIntent, trace);
+            return;
+        }
+        if (entity.updateItem()) {
+            repository.updateInternal(context, Collections.singletonList(entity), readbackIntent, trace);
+            ((BaseEntity) entity).__internalSet("version", nextVersion);
+            return;
+        }
+        if (entity.recoverItem()) {
+        repository.recoverInternal(context, Collections.singletonList(entity), readbackIntent, trace);
+        ((BaseEntity) entity).__internalSet("version", nextVersion);
+        }
+    }
+
+    private void persistEntity(
+            EntityPersistenceMutation mutation,
+            Entity entity,
+            PortableSQLRepository repository,
+            UserContext context,
+            SqlIntentRedactions readbackIntent,
+            SqlExecutionTrace trace,
+            long nextVersion) {
+        if (mutation.getAction() == EntityPersistenceMutation.Action.SAVE) {
+            if (entity.getId() == null) {
+                Long newId = repository.prepareId(context, entity);
+                ((BaseEntity) entity).__internalSet("id", newId);
+            }
+            saveEntity(entity, repository, context, readbackIntent, trace, nextVersion);
+            if (entity instanceof BaseEntity) {
+                ((BaseEntity) entity).gotoNextStatus(EntityAction.PERSIST);
+            }
+            return;
+        }
+        if (mutation.getAction() == EntityPersistenceMutation.Action.DELETE) {
+        repository.deleteInternal(context, Collections.singletonList(entity), readbackIntent, trace);
+        ((BaseEntity) entity).__internalSet("version", nextVersion);
+        if (entity instanceof BaseEntity) {
+         ((BaseEntity) entity).gotoNextStatus(EntityAction.PERSIST);
+        }
+        }
     }
 
     @Override
@@ -621,12 +665,7 @@ public class PortableSQLDataService implements DataServiceExecutor, QueryExecuto
             List<List<io.teaql.core.ExecutionMetadata>> statements = new ArrayList<>();
             for (EntityPersistenceMutation item : items) {
                 var entity = (BaseEntity) item.getEntity();
-                if (operation.equals("insert")) {
-                    if (entity.getId() == null) entity.__internalSet("id", repository.prepareId(context, entity));
-                    entity.__internalSet("version", 1L);
-                } else if (entity.getId() == null || entity.getVersion() == null) {
-                    throw new TeaQLRuntimeException("Prepared persisted mutation requires identity and optimistic version");
-                }
+                prepareEntity(operation, entity, repository, context);
                 entities.add(entity);
                 var memberStatements = new ArrayList<io.teaql.core.ExecutionMetadata>();
                 statements.add(memberStatements);
@@ -655,6 +694,21 @@ public class PortableSQLDataService implements DataServiceExecutor, QueryExecuto
             }
             return List.copyOf(results);
         });
+    }
+
+    private void prepareEntity(
+            String operation,
+            BaseEntity entity,
+            PortableSQLRepository repository,
+            UserContext context) {
+        if (operation.equals("insert")) {
+            if (entity.getId() == null) entity.__internalSet("id", repository.prepareId(context, entity));
+            entity.__internalSet("version", 1L);
+            return;
+        }
+        if (entity.getId() == null || entity.getVersion() == null) {
+        throw new TeaQLRuntimeException("Prepared persisted mutation requires identity and optimistic version");
+        }
     }
 
     private String batchOperation(EntityPersistenceMutation item) {

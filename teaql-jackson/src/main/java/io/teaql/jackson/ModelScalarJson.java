@@ -59,16 +59,18 @@ final class ModelScalarJson {
             // BigDecimal.toString retains exact value and scale, including a
             // negative scale, without expanding attacker-sized exponents.
             output.writeStringField(field, value.toString());
-        } else if (value != null && ModelTemporalJson.supports(value.getClass())) {
-            ModelTemporalJson.writeField(owner, field, value, output);
-        } else {
-            if ((value instanceof Float floatValue && !Float.isFinite(floatValue))
-                    || (value instanceof Double doubleValue && !Double.isFinite(doubleValue))) {
-                throw invalid(owner, field, "finite floating-point number");
-            }
-            try { provider.defaultSerializeField(field, value, output); }
-            catch (JsonMappingException error) { error.prependPath(owner, field); throw error; }
+            return;
         }
+        if (value != null && ModelTemporalJson.supports(value.getClass())) {
+            ModelTemporalJson.writeField(owner, field, value, output);
+            return;
+        }
+        if ((value instanceof Float floatValue && !Float.isFinite(floatValue))
+                || (value instanceof Double doubleValue && !Double.isFinite(doubleValue))) {
+            throw invalid(owner, field, "finite floating-point number");
+        }
+        try { provider.defaultSerializeField(field, value, output); }
+        catch (JsonMappingException error) { error.prependPath(owner, field); throw error; }
     }
 
     static JsonMappingException invalid(Object owner, String field, String expected) {

@@ -282,14 +282,20 @@ public class StrUtil {
             sb.append(str, cursor, start);
             String key = str.substring(start + 1, end);
             Object val = p1.get(key);
-            if (val != null) {
-                sb.append(val);
-            } else if (!p2) {
-                sb.append('{').append(key).append('}');
-            }
+            appendPlaceholder(val, sb, p2, key);
             cursor = end + 1;
         }
         return sb.toString();
+    }
+
+    private static void appendPlaceholder(Object val, StringBuilder sb, boolean p2, String key) {
+        if (val != null) {
+            sb.append(val);
+            return;
+        }
+        if (!p2) {
+        sb.append('{').append(key).append('}');
+        }
     }
 
     public static String[] split(CharSequence p0, int p1) {

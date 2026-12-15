@@ -108,11 +108,22 @@ final class ReviewedMutationSnapshot {
         if (value != null && value.getClass().isArray()) {
             int size = Array.getLength(value);
             Object copy = Array.newInstance(value.getClass().getComponentType(),size);
-            if (value.getClass().getComponentType().isPrimitive()) System.arraycopy(value,0,copy,0,size);
-            else for (int i=0;i<size;i++) Array.set(copy,i,detachValue(Array.get(value,i),metadata));
+            copyArrayElements(value, copy, size, metadata);
             return copy;
         }
         return value;
+    }
+
+    private static void copyArrayElements(
+            Object value,
+            Object copy,
+            int size,
+            io.teaql.core.meta.EntityMetaFactory metadata) {
+        if (value.getClass().getComponentType().isPrimitive()) {
+            System.arraycopy(value,0,copy,0,size);
+            return;
+        }
+        for (int i=0;i<size;i++) Array.set(copy,i,detachValue(Array.get(value,i),metadata));
     }
 
     private record Operation(MutationOperationKind kind,EntityKey key,Long version,Object values) {}

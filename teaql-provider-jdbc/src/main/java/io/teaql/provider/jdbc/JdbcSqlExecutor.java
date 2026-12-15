@@ -560,44 +560,7 @@ public class JdbcSqlExecutor implements SqlExecutionAdapter {
         } catch (RuntimeException | Error | SQLException transactionFailure) {
             failure = transactionFailure;
         } finally {
-            if (rollbackUnconfirmed) {
-                // JDBC leaves close() with an active transaction implementation-defined.
-                // A pool may even commit when close() returns the connection, so never
-                // return an unconfirmed transaction to it. A one-shot rollback fault
-                // can recover on retry, allowing a confirmed rollback before close.
-                boolean rollbackConfirmed = false;
-                try {
-                    connection.rollback();
-                    rollbackConfirmed = true;
-                } catch (SQLException | RuntimeException | Error cleanupFailure) {
-                    warnTransactionCleanup("rollback retry before connection disposal", committed, outcomeUnknown);
-                }
-                if (rollbackConfirmed) {
-                    try {
-                        connection.close();
-                    } catch (SQLException | RuntimeException | Error cleanupFailure) {
-                        warnTransactionCleanup("connection close after confirmed rollback", committed, outcomeUnknown);
-                    }
-                } else {
-                    try {
-                        connection.abort(Runnable::run);
-                        // Some drivers incorrectly implement abort() as a no-op.
-                        if (!connection.isClosed()) {
-                            warnTransactionCleanup("connection abort completion", committed, outcomeUnknown);
-                        }
-                    } catch (SQLException | RuntimeException | Error cleanupFailure) {
-                        // Do not fall back to close(): correctness takes precedence
-                        // over reclaiming a still-active transaction.
-                        warnTransactionCleanup("connection abort", committed, outcomeUnknown);
-                    }
-                }
-            } else {
-                try {
-                    connection.close();
-                } catch (SQLException | RuntimeException | Error cleanupFailure) {
-                    warnTransactionCleanup("connection close", committed, outcomeUnknown);
-                }
-            }
+            disposeConnection(rollbackUnconfirmed, connection, committed, outcomeUnknown);
         }
         // Never deliver audit while a connection is still marked active. A sink
         // failure after successful commit must not manufacture a rollback.
@@ -606,12 +569,63 @@ public class JdbcSqlExecutor implements SqlExecutionAdapter {
             int selected = committed ? index : callbacks.size() - 1 - index;
             try { callbacks.get(selected).run(); }
             catch (RuntimeException | Error error) {
-                if (failure == null) failure = error; else if (failure != error) failure.addSuppressed(error);
+                failure = combineFailures(failure, error);
             }
         }
         if (failure instanceof Error error) throw error;
         if (failure instanceof RuntimeException error) throw error;
         if (failure != null) throw new RuntimeException("JDBC transaction failed", failure);
+    }
+
+    private void disposeConnection(
+            boolean rollbackUnconfirmed,
+            Connection connection,
+            boolean committed,
+            boolean outcomeUnknown) {
+        if (rollbackUnconfirmed) {
+            // JDBC leaves close() with an active transaction implementation-defined.
+            // A pool may even commit when close() returns the connection, so never
+            // return an unconfirmed transaction to it. A one-shot rollback fault
+            // can recover on retry, allowing a confirmed rollback before close.
+            boolean rollbackConfirmed = false;
+            try {
+                connection.rollback();
+                rollbackConfirmed = true;
+            } catch (SQLException | RuntimeException | Error cleanupFailure) {
+                warnTransactionCleanup("rollback retry before connection disposal", committed, outcomeUnknown);
+            }
+            if (rollbackConfirmed) {
+                try {
+                    connection.close();
+                } catch (SQLException | RuntimeException | Error cleanupFailure) {
+                    warnTransactionCleanup("connection close after confirmed rollback", committed, outcomeUnknown);
+                }
+                return;
+            }
+            try {
+                connection.abort(Runnable::run);
+                // Some drivers incorrectly implement abort() as a no-op.
+                if (!connection.isClosed()) {
+                    warnTransactionCleanup("connection abort completion", committed, outcomeUnknown);
+                }
+            } catch (SQLException | RuntimeException | Error cleanupFailure) {
+                // Do not fall back to close(): correctness takes precedence
+                // over reclaiming a still-active transaction.
+                warnTransactionCleanup("connection abort", committed, outcomeUnknown);
+            }
+            return;
+        }
+        try {
+            connection.close();
+        } catch (SQLException | RuntimeException | Error cleanupFailure) {
+            warnTransactionCleanup("connection close", committed, outcomeUnknown);
+        }
+    }
+
+    private static Throwable combineFailures(Throwable failure, Throwable next) {
+        if (failure == null) return next;
+        if (failure != next) failure.addSuppressed(next);
+        return failure;
     }
 
     private boolean isConfirmedCommitRejection(Throwable failure) {
@@ -676,15 +690,25 @@ public class JdbcSqlExecutor implements SqlExecutionAdapter {
             // generic JDBC type code Types.NULL (0), while setObject(null)
             // preserves SQL NULL and uses prepared-statement metadata.
             statement.setObject(index, null);
-        } else if (value instanceof Long number) {
+            return;
+        }
+        if (value instanceof Long number) {
             statement.setLong(index, number);
-        } else if (value instanceof Integer number) {
+            return;
+        }
+        if (value instanceof Integer number) {
             statement.setInt(index, number);
-        } else if (value instanceof Short number) {
+            return;
+        }
+        if (value instanceof Short number) {
             statement.setShort(index, number);
-        } else if (value instanceof Byte number) {
+            return;
+        }
+        if (value instanceof Byte number) {
             statement.setByte(index, number);
-        } else if (value instanceof java.math.BigDecimal number) {
+            return;
+        }
+        if (value instanceof java.math.BigDecimal number) {
             // SQLite's exact Decimal columns require canonical plain text. The
             // driver binds exponent-form BigDecimal values (for example 1E-7)
             // as exponent text, which the column CHECK correctly rejects.
@@ -700,30 +724,46 @@ public class JdbcSqlExecutor implements SqlExecutionAdapter {
                     throw new SQLException("SQLite Decimal plain-text representation exceeds safe length");
                 }
                 statement.setString(index, number.toPlainString());
-            } else statement.setBigDecimal(index, number);
-        } else if (value instanceof Double number) {
+                return;
+            }
+            statement.setBigDecimal(index, number);
+            return;
+        }
+        if (value instanceof Double number) {
             if (!Double.isFinite(number)) throw new SQLException("Non-finite JDBC floating-point parameter " + index);
             statement.setDouble(index, number);
-        } else if (value instanceof Float number) {
+            return;
+        }
+        if (value instanceof Float number) {
             if (!Float.isFinite(number)) throw new SQLException("Non-finite JDBC floating-point parameter " + index);
             statement.setFloat(index, number);
-        } else if (value instanceof Boolean booleanValue) {
+            return;
+        }
+        if (value instanceof Boolean booleanValue) {
             statement.setBoolean(index, booleanValue);
-        } else if (value instanceof String text) {
+            return;
+        }
+        if (value instanceof String text) {
             statement.setString(index, text);
-        } else if (value instanceof java.time.LocalDate date) {
+            return;
+        }
+        if (value instanceof java.time.LocalDate date) {
             if (isSqlite(statement)) {
                 statement.setString(index, date.toString());
-            } else {
-                statement.setDate(index, java.sql.Date.valueOf(date));
+                return;
             }
-        } else if (value instanceof java.time.LocalDateTime dateTime) {
+            statement.setDate(index, java.sql.Date.valueOf(date));
+            return;
+        }
+        if (value instanceof java.time.LocalDateTime dateTime) {
             if (isSqlite(statement)) {
                 statement.setString(index, io.teaql.core.utils.LocalDateTimeUtil.formatSql(dateTime));
-            } else {
-                statement.setTimestamp(index, java.sql.Timestamp.valueOf(dateTime));
+                return;
             }
-        } else if (value instanceof java.time.Instant instant && isSqlite(statement)) {
+            statement.setTimestamp(index, java.sql.Timestamp.valueOf(dateTime));
+            return;
+        }
+        if (value instanceof java.time.Instant instant && isSqlite(statement)) {
             if (instant.getNano() % 1_000_000 != 0) {
                 throw new SQLException("Instant has precision finer than milliseconds");
             }
@@ -731,15 +771,17 @@ public class JdbcSqlExecutor implements SqlExecutionAdapter {
             catch (ArithmeticException overflow) {
                 throw new SQLException("Instant exceeds epoch-millisecond range", overflow);
             }
-        } else if (value instanceof java.time.LocalTime time) {
+            return;
+        }
+        if (value instanceof java.time.LocalTime time) {
             if (isSqlite(statement)) {
                 statement.setString(index, time.toString());
-            } else {
-                statement.setTime(index, java.sql.Time.valueOf(time));
+                return;
             }
-        } else {
-            statement.setObject(index, value);
+            statement.setTime(index, java.sql.Time.valueOf(time));
+            return;
         }
+        statement.setObject(index, value);
     }
 
     private static boolean isSqlite(PreparedStatement statement) throws SQLException {

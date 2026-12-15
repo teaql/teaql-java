@@ -26,10 +26,10 @@ public enum JsonFieldNamingProfile {
             if (parts[i].isEmpty()) continue;
             if (i == 0 && this == CAMEL_CASE) {
                 result.append(parts[i]);
-            } else {
-                result.append(Character.toUpperCase(parts[i].charAt(0)))
-                        .append(parts[i].substring(1));
+                continue;
             }
+            result.append(Character.toUpperCase(parts[i].charAt(0)))
+                    .append(parts[i].substring(1));
         }
         return result.toString();
     }

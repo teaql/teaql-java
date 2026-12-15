@@ -102,11 +102,7 @@ final class MemoryQueries {
         if (!(request.internalNewEntity() instanceof BaseEntity row))
             throw new TeaQLRuntimeException("Memory query requires a BaseEntity hydration factory");
         var selected = new LinkedHashMap<String, String>();
-        if (request.getProjections().isEmpty()) {
-            EntityDescriptor descriptor = EntityMetaFactory.requireFrom(context).resolveEntityDescriptor(request.getTypeName());
-            for (; descriptor != null; descriptor = descriptor.getParent())
-                for (var field : descriptor.getOwnProperties()) selected.put(field.getName(), field.getName());
-        } else for (var field : request.getProjections()) selected.put(field.name(), property(field.getExpression()));
+        selectProperties(request, selected);
         selected.put(BaseEntity.ID_PROPERTY, BaseEntity.ID_PROPERTY);
         selected.put(BaseEntity.VERSION_PROPERTY, BaseEntity.VERSION_PROPERTY);
         for (var field : selected.entrySet()) {
@@ -125,6 +121,16 @@ final class MemoryQueries {
         row.set$status(row.getVersion() != null && row.getVersion() < 0 ? EntityStatus.PERSISTED_DELETED : EntityStatus.PERSISTED);
         row.setTraceChain(QueryRequestScope.capture(request).traceChain());
         return row;
+    }
+
+    private void selectProperties(SearchRequest<?> request, LinkedHashMap<String, String> selected) {
+        if (request.getProjections().isEmpty()) {
+            EntityDescriptor descriptor = EntityMetaFactory.requireFrom(context).resolveEntityDescriptor(request.getTypeName());
+            for (; descriptor != null; descriptor = descriptor.getParent())
+                for (var field : descriptor.getOwnProperties()) selected.put(field.getName(), field.getName());
+            return;
+        }
+        for (var field : request.getProjections()) selected.put(field.name(), property(field.getExpression()));
     }
 
     private void attachAggregates(SmartList<Entity> parents, SearchRequest<?> request) {
@@ -149,9 +155,11 @@ final class MemoryQueries {
                     var parent = byId.get(values.get(partition));
                     if (parent != null) parent.addDynamicProperty(attribute.getName(), values.get(selected.name()));
                 }
-            } else for (var values : calculated.toList()) {
-                var parent = byId.get(values.remove(partition));
-                if (parent != null) parent.appendDynamicProperty(attribute.getName(), values);
+                continue;
+            }
+            for (var values : calculated.toList()) {
+            var parent = byId.get(values.remove(partition));
+            if (parent != null) parent.appendDynamicProperty(attribute.getName(), values);
             }
         }
     }

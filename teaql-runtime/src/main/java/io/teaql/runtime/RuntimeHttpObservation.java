@@ -25,10 +25,10 @@ final class RuntimeHttpObservation implements HttpObservation {
                     "teaql.http.elapsed_ms", elapsedMillis);
             if ("success".equals(outcome)) {
                 scope.success(completion);
-            } else {
-                scope.failureWithAttributes(
-                        new HttpRequestFailure(HttpRequestFailure.Code.UPSTREAM_FAILURE), completion);
+                return;
             }
+            scope.failureWithAttributes(
+                    new HttpRequestFailure(HttpRequestFailure.Code.UPSTREAM_FAILURE), completion);
         };
     }
 }

@@ -90,10 +90,13 @@ public final class MutationVersionAdmission {
                     String name = NamingCase.toUnderlineCase(property.getName());
                     var childLocation = location == null ? ObjectLocation.hashRoot(name) : location.member(name);
                     Object value = entity.getProperty(property.getName());
-                    if (value instanceof Entity child) visit(child, childLocation);
-                    else if (value instanceof Iterable<?> children) {
-                        int index = 0;
-                        for (Object child : children) { if (child instanceof Entity related) visit(related, childLocation.element(index)); index++; }
+                    if (value instanceof Entity child) {
+                        visit(child, childLocation);
+                        continue;
+                    }
+                    if (value instanceof Iterable<?> children) {
+                    int index = 0;
+                    for (Object child : children) { if (child instanceof Entity related) visit(related, childLocation.element(index)); index++; }
                     }
                 }
             }
@@ -126,9 +129,12 @@ public final class MutationVersionAdmission {
                 for (var property : descriptor.getProperties()) {
                     if (!(property instanceof Relation)) continue;
                     Object value = entity.getProperty(property.getName());
-                    if (value instanceof Entity child) inspectCancelledBranch(child, active, seen);
-                    else if (value instanceof Iterable<?> children)
-                        for (Object child : children) if (child instanceof Entity related) inspectCancelledBranch(related, active, seen);
+                    if (value instanceof Entity child) {
+                        inspectCancelledBranch(child, active, seen);
+                        continue;
+                    }
+                    if (value instanceof Iterable<?> children)
+                    for (Object child : children) if (child instanceof Entity related) inspectCancelledBranch(related, active, seen);
                 }
             }
         }

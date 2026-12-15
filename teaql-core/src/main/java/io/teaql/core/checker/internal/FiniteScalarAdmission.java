@@ -129,13 +129,16 @@ public final class FiniteScalarAdmission {
 
         void related(Object value, String field, ObjectLocation location) {
             var childLocation = location == null ? ObjectLocation.hashRoot(field) : location.member(field);
-            if (value instanceof Entity child) visit(child, childLocation);
-            else if (value instanceof Iterable<?> children) {
-                int index = 0;
-                for (Object child : children) {
-                    if (child instanceof Entity item) visit(item, childLocation.element(index));
-                    index++;
-                }
+            if (value instanceof Entity child) {
+                visit(child, childLocation);
+                return;
+            }
+            if (value instanceof Iterable<?> children) {
+            int index = 0;
+            for (Object child : children) {
+               if (child instanceof Entity item) visit(item, childLocation.element(index));
+               index++;
+            }
             }
         }
     }

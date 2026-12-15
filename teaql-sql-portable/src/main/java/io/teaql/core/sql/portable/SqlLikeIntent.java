@@ -64,8 +64,10 @@ final class SqlLikeIntent {
                 var policy = io.teaql.core.utils.SensitiveLogNames.credential(parameter.getName())
                         ? SqlParameterLogPolicy.CREDENTIAL : SqlParameterLogPolicy.UNKNOWN;
                 output.capture(List.of(policy), new Object[]{parameter.getValue()});
-            } else if (node instanceof FunctionApply function) {
-                for (var operand : function.getExpressions()) if (operand != null) queue.add(operand);
+                continue;
+            }
+            if (node instanceof FunctionApply function) {
+            for (var operand : function.getExpressions()) if (operand != null) queue.add(operand);
             }
         }
     }
@@ -74,27 +76,37 @@ final class SqlLikeIntent {
         if (!ExpressionHelper.hasBuiltinParser(expression, repository)) return;
         if (expression instanceof VersionSearchCriteria version) {
             expression(version.getSearchCriteria(), repository);
-        } else if (expression instanceof SubQuerySearchCriteria subquery) {
+            return;
+        }
+        if (expression instanceof SubQuerySearchCriteria subquery) {
             child(subquery.getDependsOn(), repository);
-        } else if (expression instanceof FunctionApply function) {
-            if (function instanceof Between && function.getOperator() == Operator.BETWEEN
-                    && function.getExpressions().size() == 3
-                    && ExpressionHelper.hasBuiltinParser(function.first(), repository)) {
-                // Each bound may have been rewritten independently; trust only matching typed operands.
-                capture(function, function.second(), Operator.BETWEEN, repository);
-                capture(function, function.third(), Operator.BETWEEN, repository);
-            } else if (function instanceof TwoOperatorCriteria && function.getExpressions().size() == 2
-                    && function.getOperator() instanceof Operator operator) {
-                capture(function, function.second(), operator, repository);
-                if (operator == Operator.EQUAL
-                        && phonetic(function.first(), repository) instanceof PropertyReference
-                        && phonetic(function.second(), repository) instanceof Parameter parameter) {
-                    // BaseRequest emits EQ(SOUNDEX(property), SOUNDEX(parameter)). Inherit
-                    // the enclosing field's policy, not the parameter's caller-supplied name.
-                    capture(function, parameter, Operator.SOUNDS_LIKE, repository);
-                }
-            }
-            for (var child : function.getExpressions()) expression(child, repository);
+            return;
+        }
+        if (expression instanceof FunctionApply function) {
+        collectPatternIntent(function, repository);
+        for (var child : function.getExpressions()) expression(child, repository);
+        }
+    }
+
+    private void collectPatternIntent(FunctionApply function, PortableSQLRepository<?> repository) {
+        if (function instanceof Between && function.getOperator() == Operator.BETWEEN
+                && function.getExpressions().size() == 3
+                && ExpressionHelper.hasBuiltinParser(function.first(), repository)) {
+            // Each bound may have been rewritten independently; trust only matching typed operands.
+            capture(function, function.second(), Operator.BETWEEN, repository);
+            capture(function, function.third(), Operator.BETWEEN, repository);
+            return;
+        }
+        if (function instanceof TwoOperatorCriteria && function.getExpressions().size() == 2
+         && function.getOperator() instanceof Operator operator) {
+        capture(function, function.second(), operator, repository);
+        if (operator == Operator.EQUAL
+             && phonetic(function.first(), repository) instanceof PropertyReference
+             && phonetic(function.second(), repository) instanceof Parameter parameter) {
+         // BaseRequest emits EQ(SOUNDEX(property), SOUNDEX(parameter)). Inherit
+         // the enclosing field's policy, not the parameter's caller-supplied name.
+         capture(function, parameter, Operator.SOUNDS_LIKE, repository);
+        }
         }
     }
 

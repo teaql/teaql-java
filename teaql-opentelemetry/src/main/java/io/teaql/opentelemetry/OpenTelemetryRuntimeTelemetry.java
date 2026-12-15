@@ -210,23 +210,59 @@ public final class OpenTelemetryRuntimeTelemetry implements RuntimeTelemetry {
     }
 
     private static void setAttribute(AttributesBuilder builder, String key, Object value) {
-        if (value instanceof String string) builder.put(key, string);
-        else if (value instanceof Long number) builder.put(key, number);
-        else if (value instanceof Integer number) builder.put(key, number.longValue());
-        else if (value instanceof Double number) builder.put(key, number);
-        else if (value instanceof Float number) builder.put(key, number.doubleValue());
-        else if (value instanceof Boolean bool) builder.put(key, bool);
-        else if (value instanceof Number number) builder.put(key, number.doubleValue());
+        if (value instanceof String string) {
+            builder.put(key, string);
+            return;
+        }
+        if (value instanceof Long number) {
+            builder.put(key, number);
+            return;
+        }
+        if (value instanceof Integer number) {
+            builder.put(key, number.longValue());
+            return;
+        }
+        if (value instanceof Double number) {
+            builder.put(key, number);
+            return;
+        }
+        if (value instanceof Float number) {
+            builder.put(key, number.doubleValue());
+            return;
+        }
+        if (value instanceof Boolean bool) {
+            builder.put(key, bool);
+            return;
+        }
+        if (value instanceof Number number) builder.put(key, number.doubleValue());
     }
 
     private static void setAttribute(Span span, String key, Object value) {
-        if (value instanceof String string) span.setAttribute(key, string);
-        else if (value instanceof Long number) span.setAttribute(key, number);
-        else if (value instanceof Integer number) span.setAttribute(key, number.longValue());
-        else if (value instanceof Double number) span.setAttribute(key, number);
-        else if (value instanceof Float number) span.setAttribute(key, number.doubleValue());
-        else if (value instanceof Boolean bool) span.setAttribute(key, bool);
-        else if (value instanceof Number number) span.setAttribute(key, number.doubleValue());
+        if (value instanceof String string) {
+            span.setAttribute(key, string);
+            return;
+        }
+        if (value instanceof Long number) {
+            span.setAttribute(key, number);
+            return;
+        }
+        if (value instanceof Integer number) {
+            span.setAttribute(key, number.longValue());
+            return;
+        }
+        if (value instanceof Double number) {
+            span.setAttribute(key, number);
+            return;
+        }
+        if (value instanceof Float number) {
+            span.setAttribute(key, number.doubleValue());
+            return;
+        }
+        if (value instanceof Boolean bool) {
+            span.setAttribute(key, bool);
+            return;
+        }
+        if (value instanceof Number number) span.setAttribute(key, number.doubleValue());
     }
 
     private static void applyCompletion(Span span, Map<String, Object> completion) {

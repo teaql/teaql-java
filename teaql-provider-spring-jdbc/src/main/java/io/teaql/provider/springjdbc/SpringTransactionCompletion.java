@@ -237,10 +237,15 @@ final class SpringTransactionCompletion {
                 };
                 try { action.run(); }
                 catch (RuntimeException | Error error) {
-                    if (failure == null) failure = error;
-                    else if (failure != error) failure.addSuppressed(error);
+                    failure = combineFailures(failure, error);
                 }
             }
+        }
+
+        private static Throwable combineFailures(Throwable failure, Throwable next) {
+            if (failure == null) return next;
+            if (failure != next) failure.addSuppressed(next);
+            return failure;
         }
 
         private static void rethrow(Throwable failure) {

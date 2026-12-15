@@ -22,11 +22,10 @@ public class Parameter implements Expression {
         List values = flatValues(value);
         if (operator.hasMultiValue()) {
             this.value = values;
+            return;
         }
-        else {
-            Object first = CollectionUtil.getFirst(values);
-            this.value = first;
-        }
+        Object first = CollectionUtil.getFirst(values);
+        this.value = first;
     }
 
     private Parameter(String name, Object value, boolean multiValue) {
@@ -34,11 +33,10 @@ public class Parameter implements Expression {
         List values = flatValues(value);
         if (multiValue) {
             this.value = values.toArray();
+            return;
         }
-        else {
-            Object first = CollectionUtil.getFirst(values);
-            this.value = first;
-        }
+        Object first = CollectionUtil.getFirst(values);
+        this.value = first;
     }
 
     private Parameter(String name, Object value) {
@@ -60,22 +58,24 @@ public class Parameter implements Expression {
             for (int i = 0; i < length; i++) {
                 visit(ret, ArrayUtil.get(pValue, i));
             }
+            return;
         }
-        else if (pValue instanceof Iterator) {
+        if (pValue instanceof Iterator) {
             Iterator it = (Iterator) pValue;
             while (it.hasNext()) {
                 visit(ret, it.next());
             }
+            return;
         }
-        else if (pValue instanceof Iterable) {
+        if (pValue instanceof Iterable) {
             visit(ret, ((Iterable<?>) pValue).iterator());
+            return;
         }
-        else if (pValue instanceof Entity) {
+        if (pValue instanceof Entity) {
             ret.add(((Entity) pValue).getId());
+            return;
         }
-        else {
-            ret.add(pValue);
-        }
+        ret.add(pValue);
     }
 
     public Object getValue() {

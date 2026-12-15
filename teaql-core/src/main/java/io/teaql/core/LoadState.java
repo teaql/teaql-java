@@ -53,14 +53,17 @@ public final class LoadState {
         for (String field : fields) {
             field = layout.selectionName(field);
             int index = layout.indexForLoad(field);
-            if (index >= 0 && index < Long.SIZE) bits |= 1L << index;
-            else if (index >= Long.SIZE) {
+            if (index >= 0 && index < Long.SIZE) {
+                bits |= 1L << index;
+                continue;
+            }
+            if (index >= Long.SIZE) {
                 if (overflow == null) overflow = new HashSet<>();
                 overflow.add(index);
-            } else {
-                if (names == null) names = new HashSet<>();
-                names.add(field);
+                continue;
             }
+            if (names == null) names = new HashSet<>();
+            names.add(field);
         }
         if (bits == 0L && overflow == null && names == null) return layout.emptyState();
         return new LoadState(layout, bits, overflow == null ? Set.of() : Set.copyOf(overflow),
@@ -135,12 +138,20 @@ public final class LoadState {
         }
         if (index >= Long.SIZE) {
             Set<Integer> next = new HashSet<>(overflow);
-            if (loaded) next.add(index); else next.remove(index);
+            setLoaded(next, index, loaded);
             return new LoadState(layout, bits, Set.copyOf(next), selectedNames, dynamicCodes, dynamicPropertyMetadata);
         }
         Set<String> next = new HashSet<>(selectedNames);
-        if (loaded) next.add(field); else next.remove(field);
+        setLoaded(next, field, loaded);
         return new LoadState(layout, bits, overflow, Set.copyOf(next), null, dynamicPropertyMetadata);
+    }
+
+    private static <E> void setLoaded(Set<E> fields, E field, boolean loaded) {
+        if (loaded) {
+            fields.add(field);
+            return;
+        }
+        fields.remove(field);
     }
 
     @Override

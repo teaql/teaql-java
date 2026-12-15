@@ -93,11 +93,11 @@ public class DefaultDynamicFieldsFacade implements DynamicFieldsFacade {
                 for (DynamicFieldDef field : provider.listFieldDefs(context, owner.ownerType())) {
                     if (field.isActive()) checkReadable(field);
                 }
-            } else {
-                for (DynamicFieldSelection.DynamicFieldSelectionEntry entry : selection.getEntries()) {
-                    DynamicFieldDef field = requireFieldDef(context, owner.ownerType(), entry.code());
-                    checkReadable(field); checkType(field, entry.dataType());
-                }
+                continue;
+            }
+            for (DynamicFieldSelection.DynamicFieldSelectionEntry entry : selection.getEntries()) {
+                DynamicFieldDef field = requireFieldDef(context, owner.ownerType(), entry.code());
+                checkReadable(field); checkType(field, entry.dataType());
             }
         }
         return provider.loadValues(context, owners, selection);
@@ -127,10 +127,10 @@ public class DefaultDynamicFieldsFacade implements DynamicFieldsFacade {
             DynamicFieldMutation mutation = request.mutation();
             if (mutation.kind() == DynamicFieldMutation.Kind.SET) {
                 provider.saveValue(context, DynamicSetCommand.of(request.owner(), mutation.code(), mutation.dataType(), mutation.value(), purpose, comment));
-            } else {
-                DynamicFieldDef def = requireFieldDef(context, request.owner().ownerType(), mutation.code());
-                provider.deleteValue(context, DynamicValueRef.of(request.owner(), def.getId()));
+                continue;
             }
+            DynamicFieldDef def = requireFieldDef(context, request.owner().ownerType(), mutation.code());
+            provider.deleteValue(context, DynamicValueRef.of(request.owner(), def.getId()));
         }
     }
 

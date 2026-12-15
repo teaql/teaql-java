@@ -15,8 +15,11 @@ final class RuntimeObjectStorageObserver implements ObjectStorageObserver {
         scope.detach(); // A download response may outlive its initiating call.
         return outcome -> {
             log.finish(outcome);
-            if (outcome.equals("success")) scope.success();
-            else scope.failure(new IllegalStateException("object_storage_" + outcome));
+            if (outcome.equals("success")) {
+                scope.success();
+                return;
+            }
+            scope.failure(new IllegalStateException("object_storage_" + outcome));
         };
     }
 }

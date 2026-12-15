@@ -22,9 +22,15 @@ public class JsonReaderFormatter implements LogFormatter {
         StringBuilder result = new StringBuilder();
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if (c == '\\' || c == '"') result.append('\\').append(c);
-            else if (c < 32) result.append(String.format("\\u%04x", (int) c));
-            else result.append(c);
+            if (c == '\\' || c == '"') {
+                result.append('\\').append(c);
+                continue;
+            }
+            if (c < 32) {
+                result.append(String.format("\\u%04x", (int) c));
+                continue;
+            }
+            result.append(c);
         }
         return result.toString();
     }

@@ -36,31 +36,48 @@ public final class SqlLogRenderer {
                     if (ch == '\\' && kind.contains("mysql")) {
                         if (i >= sql.length()) throw invalid();
                         i++;
-                    } else if (ch == end) {
-                        if (i < sql.length() && sql.charAt(i) == end) i++;
-                        else { closed = true; break; }
+                        continue;
+                    }
+                    if (ch == end) {
+                    if (i < sql.length() && sql.charAt(i) == end) {
+                     i++;
+                     continue;
+                    }
+                    closed = true; break;
                     }
                 }
                 if (!closed) throw invalid();
                 output.append(sql, start, i);
-            } else if (c == '-' && next == '-') {
+                continue;
+            }
+            if (c == '-' && next == '-') {
                 int start = i;
                 while (i < sql.length() && sql.charAt(i) != '\n' && sql.charAt(i) != '\r') i++;
                 output.append(sql, start, i);
-            } else if (c == '/' && next == '*') {
+                continue;
+            }
+            if (c == '/' && next == '*') {
                 int start = i;
                 i += 2;
                 int depth = 1;
                 // MySQL executable comments are not inert diagnostic text.
                 if (i < sql.length() && (sql.charAt(i) == '!' || sql.charAt(i) == '+')) throw invalid();
                 while (i < sql.length() && depth > 0) {
-                    if (i + 1 < sql.length() && sql.startsWith("/*", i)) { depth++; i += 2; }
-                    else if (i + 1 < sql.length() && sql.startsWith("*/", i)) { depth--; i += 2; }
-                    else i++;
+                    if (i + 1 < sql.length() && sql.startsWith("/*", i)) {
+                        depth++; i += 2;
+                        continue;
+                    }
+                    if (i + 1 < sql.length() && sql.startsWith("*/", i)) {
+                        depth--; i += 2;
+                        continue;
+                    }
+                    i++;
                 }
                 if (depth != 0) throw invalid();
                 output.append(sql, start, i);
-            } else if (c == '$' && kind.contains("postgres")) {
+                continue;
+            }
+            if (c == '$' && kind.contains("postgres")) {
                 int end = sql.indexOf('$', i + 1);
                 String tag = end < 0 ? "!" : sql.substring(i + 1, end);
                 if (tag.isEmpty() || tag.matches("[A-Za-z_][A-Za-z0-9_]*")) {
@@ -69,22 +86,28 @@ public final class SqlLogRenderer {
                     if (close < 0) throw invalid();
                     output.append(sql, i, close + delimiter.length());
                     i = close + delimiter.length();
-                } else { output.append(c); i++; }
-            } else if (c == '?' && next == '?' && kind.contains("postgres")) {
+                    continue;
+                }
+                output.append(c); i++;
+                continue;
+            }
+            if (c == '?' && next == '?' && kind.contains("postgres")) {
                 // PgJDBC escapes a literal question-mark operator as ??.
                 output.append('?'); i += 2;
-            } else if (c == '?') {
+                continue;
+            }
+            if (c == '?') {
                 if (index >= parameterCount) throw invalid();
                 String value = literal.apply(index++);
                 if (value == null) throw invalid();
                 output.append(value); i++;
-            } else {
-                // E'...' escape strings and MySQL # comments need a dedicated parser;
-                // reject instead of silently treating an inner ? as a bind position.
-                if (kind.contains("postgres") && (c == 'E' || c == 'e') && next == '\'') throw invalid();
-                if (kind.contains("mysql") && c == '#') throw invalid();
-                output.append(c); i++;
+                continue;
             }
+            // E'...' escape strings and MySQL # comments need a dedicated parser;
+            // reject instead of silently treating an inner ? as a bind position.
+            if (kind.contains("postgres") && (c == 'E' || c == 'e') && next == '\'') throw invalid();
+            if (kind.contains("mysql") && c == '#') throw invalid();
+            output.append(c); i++;
         }
         if (index != parameterCount) throw invalid();
         return output.toString();

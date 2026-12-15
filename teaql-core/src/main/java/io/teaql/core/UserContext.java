@@ -494,14 +494,22 @@ public interface UserContext extends OptNullBasicTypeFromObjectGetter<String> {
             try {
                 io.teaql.core.utils.RemoteCache<String, Object> cache = provider.getCache("default");
                 if (cache != null) {
-                    if (timeToLiveInSeconds > 0) {
-                        cache.put(key, value, timeToLiveInSeconds * 1000L);
-                    } else {
-                        cache.put(key, value);
-                    }
+                    putWithExpiry(timeToLiveInSeconds, cache, key, value);
                 }
             } catch (Exception e) {}
         }
+    }
+
+    private void putWithExpiry(
+            int timeToLiveInSeconds,
+            io.teaql.core.utils.RemoteCache<String, Object> cache,
+            String key,
+            Object value) {
+        if (timeToLiveInSeconds > 0) {
+            cache.put(key, value, timeToLiveInSeconds * 1000L);
+            return;
+        }
+        cache.put(key, value);
     }
     default <T> T getFromRemoteCache(String key, Class<T> clazz) {
         io.teaql.core.spi.RemoteCacheProvider provider = capability(io.teaql.core.spi.RemoteCacheProvider.class);
@@ -560,11 +568,22 @@ public interface UserContext extends OptNullBasicTypeFromObjectGetter<String> {
         if (provider == null) provider = io.teaql.core.spi.DefaultLocalCacheProvider.INSTANCE;
         try {
             io.teaql.core.utils.Cache<String, Object> cache = provider.getCache("default");
-            if (timeToLiveInSeconds > 0) cache.put(key, value, timeToLiveInSeconds * 1000L);
-            else cache.put(key, value);
+            putWithExpiry(timeToLiveInSeconds, cache, key, value);
         } catch (Exception e) {
             throw new io.teaql.core.spi.CacheException("Local cache put failed", e);
         }
+    }
+
+    private void putWithExpiry(
+            int timeToLiveInSeconds,
+            io.teaql.core.utils.Cache<String, Object> cache,
+            String key,
+            Object value) {
+        if (timeToLiveInSeconds > 0) {
+            cache.put(key, value, timeToLiveInSeconds * 1000L);
+            return;
+        }
+        cache.put(key, value);
     }
     default <T> T getFromLocalCache(String key, Class<T> clazz) {
         io.teaql.core.spi.LocalCacheProvider provider = capability(io.teaql.core.spi.LocalCacheProvider.class);

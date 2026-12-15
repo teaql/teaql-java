@@ -56,9 +56,17 @@ final class JdbcColumnRow extends AbstractMap<String,Object> {
     }
     @Override public void clear() {
         if(isEmpty())return;
-        if(expanded==null)expanded=new HashMap<>();else expanded.clear();
+        resetExpanded();
         values=null;
         modifications++;
+    }
+
+    private void resetExpanded() {
+        if (expanded==null) {
+            expanded=new HashMap<>();
+            return;
+        }
+        expanded.clear();
     }
     @Override public Set<Entry<String,Object>> entrySet() {
         return new AbstractSet<>() {

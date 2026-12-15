@@ -69,8 +69,8 @@ final class SqlDiagnosticStream<T> implements Spliterator<T> {
         try {
             source.close();
         } catch (RuntimeException | Error closeFailure) {
-            if (failure == null) { failure = closeFailure; outcome = outcome(closeFailure); }
-            else if (failure != closeFailure) failure.addSuppressed(closeFailure);
+            if (failure == null) outcome = outcome(closeFailure);
+            failure = combineFailures(failure, closeFailure);
         }
         Throwable executionFailure = failure;
         if (metadata != null) {
@@ -85,14 +85,30 @@ final class SqlDiagnosticStream<T> implements Spliterator<T> {
                 if (failure == null) failure = sinkFailure;
             }
         }
-        if (executionFailure != null) observation.failure(executionFailure);
-        else if ("cancelled".equals(outcome)) observation.failure(new CancellationException());
-        else observation.success();
+        completeObservation(executionFailure, outcome);
         // The original traversal exception is rethrown by the caller of finish.
         if (original == null) {
             if (failure instanceof RuntimeException runtimeFailure) throw runtimeFailure;
             if (failure instanceof Error fatal) throw fatal;
         }
+    }
+
+    private static Throwable combineFailures(Throwable failure, Throwable next) {
+        if (failure == null) return next;
+        if (failure != next) failure.addSuppressed(next);
+        return failure;
+    }
+
+    private void completeObservation(Throwable executionFailure, String outcome) {
+        if (executionFailure != null) {
+            observation.failure(executionFailure);
+            return;
+        }
+        if ("cancelled".equals(outcome)) {
+            observation.failure(new CancellationException());
+            return;
+        }
+        observation.success();
     }
 
     private static String outcome(Throwable failure) {

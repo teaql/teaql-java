@@ -128,17 +128,25 @@ final class SqlDiagnosticRequest extends TempRequest {
         var parentScope = io.teaql.core.QueryRequestScope.capture(parent);
         var facet = parentScope.parentRequest();
         io.teaql.core.QueryRequestScope operationScope;
-        if (facet != null && facet.operation() != null && facet.operation().kind() == io.teaql.core.QueryOperation.Kind.FACET) {
-            operationScope = facet.deriveHelper(child.getTypeName(), "aggregate " + facet.operation().relation());
-        } else {
-            var operation = aggregate.getOperation() == null
-                    ? io.teaql.core.QueryOperation.framework(io.teaql.core.QueryOperation.Kind.AGGREGATE, aggregate.getName(), relationName)
-                    : aggregate.getOperation();
-            operationScope = parentScope.deriveOperation(child.getTypeName(), operation);
-        }
+        operationScope = operationScope(facet, child, aggregate, relationName, parentScope);
         String comment = child.requestScope() == null ? child.comment() : child.requestScope().comment();
         var scope = comment == null ? operationScope : operationScope.deriveChild(child.getTypeName(), comment);
         return forOwnedScope(child, source, parent, scope, relationName);
+    }
+
+    private static io.teaql.core.QueryRequestScope operationScope(
+            io.teaql.core.QueryRequestScope facet,
+            SearchRequest<?> child,
+            io.teaql.core.SimpleAggregation aggregate,
+            String relationName,
+            io.teaql.core.QueryRequestScope parentScope) {
+        if (facet != null && facet.operation() != null && facet.operation().kind() == io.teaql.core.QueryOperation.Kind.FACET) {
+            return facet.deriveHelper(child.getTypeName(), "aggregate " + facet.operation().relation());
+        }
+        var operation = aggregate.getOperation() == null
+                ? io.teaql.core.QueryOperation.framework(io.teaql.core.QueryOperation.Kind.AGGREGATE, aggregate.getName(), relationName)
+                : aggregate.getOperation();
+        return parentScope.deriveOperation(child.getTypeName(), operation);
     }
 
     private static QueryIntent parentIntent(SearchRequest<?> parent) {

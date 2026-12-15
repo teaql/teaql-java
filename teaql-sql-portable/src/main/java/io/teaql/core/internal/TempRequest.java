@@ -49,10 +49,9 @@ public class TempRequest extends io.teaql.core.QueryRequestSnapshot {
         }
         if (this.searchCriteria == null) {
             this.searchCriteria = searchCriteria;
+            return this;
         }
-        else {
-            this.searchCriteria = SearchCriteria.and(this.searchCriteria, searchCriteria);
-        }
+        this.searchCriteria = SearchCriteria.and(this.searchCriteria, searchCriteria);
         return this;
     }
 

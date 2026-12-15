@@ -118,9 +118,10 @@ public class EntityDescriptor {
         for (PropertyDescriptor property : properties) {
             if (!(property instanceof Relation)) {
                 ret.add(property);
+                continue;
             }
-            else if (((Relation) property).getRelationKeeper() == this) {
-                ret.add(property);
+            if (((Relation) property).getRelationKeeper() == this) {
+            ret.add(property);
             }
         }
         return ret;
@@ -132,8 +133,8 @@ public class EntityDescriptor {
             if (!(property instanceof Relation)) {
                 continue;
             }
-            else if (((Relation) property).getRelationKeeper() == this) {
-                ret.add((Relation) property);
+            if (((Relation) property).getRelationKeeper() == this) {
+            ret.add((Relation) property);
             }
         }
         return ret;
@@ -145,8 +146,8 @@ public class EntityDescriptor {
             if (!(property instanceof Relation)) {
                 continue;
             }
-            else if (((Relation) property).getRelationKeeper() != this) {
-                ret.add((Relation) property);
+            if (((Relation) property).getRelationKeeper() != this) {
+            ret.add((Relation) property);
             }
         }
         return ret;

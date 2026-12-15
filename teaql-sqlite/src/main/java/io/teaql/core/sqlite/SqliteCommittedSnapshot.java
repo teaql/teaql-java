@@ -197,22 +197,39 @@ public final class SqliteCommittedSnapshot {
     private static JsonNode encode(PropertyDescriptor property, Object value) {
         JsonNode wire;
         Class<?> type = property.getType() == null ? null : property.getType().javaType();
-        if (value == null) wire = JSON.nullNode();
-        else if (property instanceof Relation relation) wire = JSON.createObjectNode()
-                .put("entity_type", relation.getReverseProperty().getOwner().getType()).put("entity_id", integer(value).toString());
-        else if (type == Boolean.class || type == boolean.class) {
-            long number = integer(value); if (number != 0 && number != 1) throw invalid("source Boolean storage is invalid"); wire = JSON.valueToTree(number == 1);
-        } else if (type == BigDecimal.class || type == java.math.BigInteger.class) {
-            if (value instanceof Double || value instanceof Float) throw invalid("source Decimal is approximate REAL"); wire = JSON.valueToTree(value.toString());
-        } else if (type == Float.class || type == float.class || type == Double.class || type == double.class) {
-            if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue())) throw invalid("source floating storage is invalid"); wire = JSON.valueToTree(number.doubleValue());
-        } else if (type == byte[].class && value instanceof byte[] bytes) wire = JSON.createObjectNode().put("$binary_base64", Base64.getEncoder().encodeToString(bytes));
-        else if (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long) wire = JSON.valueToTree(integer(value).toString());
-        else if (value instanceof String text) wire = JSON.valueToTree(text);
-        else throw invalid("source storage representation is unsupported");
+        wire = wireValue(value, property, type);
         Object decoded = decodeValue(property, wire);
         if (!sameValue(new Field(mapping(property).column(), decoded, type == BigDecimal.class || type == java.math.BigInteger.class), value)) throw invalid("source field cannot be represented losslessly");
         return wire;
+    }
+
+    private static JsonNode wireValue(Object value, PropertyDescriptor property, Class<?> type) {
+        if (value == null) {
+            return JSON.nullNode();
+        }
+        if (property instanceof Relation relation) {
+            return JSON.createObjectNode()
+            .put("entity_type", relation.getReverseProperty().getOwner().getType()).put("entity_id", integer(value).toString());
+        }
+        if (type == Boolean.class || type == boolean.class) {
+            long number = integer(value); if (number != 0 && number != 1) throw invalid("source Boolean storage is invalid"); return JSON.valueToTree(number == 1);
+        }
+        if (type == BigDecimal.class || type == java.math.BigInteger.class) {
+            if (value instanceof Double || value instanceof Float) throw invalid("source Decimal is approximate REAL"); return JSON.valueToTree(value.toString());
+        }
+        if (type == Float.class || type == float.class || type == Double.class || type == double.class) {
+            if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue())) throw invalid("source floating storage is invalid"); return JSON.valueToTree(number.doubleValue());
+        }
+        if (type == byte[].class && value instanceof byte[] bytes) {
+            return JSON.createObjectNode().put("$binary_base64", Base64.getEncoder().encodeToString(bytes));
+        }
+        if (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long) {
+            return JSON.valueToTree(integer(value).toString());
+        }
+        if (value instanceof String text) {
+            return JSON.valueToTree(text);
+        }
+        throw invalid("source storage representation is unsupported");
     }
     private long count(String table) { return integer(sql.queryForList("SELECT COUNT(*) AS n FROM " + quoted(table), new Object[0]).get(0).get("n")); }
     private void standalone() { if (sql.hasActiveTransaction()) throw invalid("snapshot requires a standalone transaction"); }

@@ -267,13 +267,7 @@ public final class SqliteModelCheckedCommittedTarget {
             long number;
             try { number = Long.parseLong(value.textValue()); }
             catch (NumberFormatException failure) { throw invalid("integer field overflows"); }
-            if (type == Integer.class || type == int.class) {
-                if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) throw invalid("integer overflows field");
-            } else if (type == Short.class || type == short.class) {
-                if (number < Short.MIN_VALUE || number > Short.MAX_VALUE) throw invalid("integer overflows field");
-            } else if (type == Byte.class || type == byte.class) {
-                if (number < Byte.MIN_VALUE || number > Byte.MAX_VALUE) throw invalid("integer overflows field");
-            }
+            validateIntegerRange(type, number);
             return number;
         }
         if (type == BigDecimal.class || type == java.math.BigInteger.class) {
@@ -308,6 +302,20 @@ public final class SqliteModelCheckedCommittedTarget {
         throw invalid("unsupported modeled field type");
     }
 
+    private static void validateIntegerRange(Class<?> type, long number) {
+        if (type == Integer.class || type == int.class) {
+            if (number < Integer.MIN_VALUE || number > Integer.MAX_VALUE) throw invalid("integer overflows field");
+            return;
+        }
+        if (type == Short.class || type == short.class) {
+            if (number < Short.MIN_VALUE || number > Short.MAX_VALUE) throw invalid("integer overflows field");
+            return;
+        }
+        if (type == Byte.class || type == byte.class) {
+        if (number < Byte.MIN_VALUE || number > Byte.MAX_VALUE) throw invalid("integer overflows field");
+        }
+    }
+
     static void applyOne(SqlExecutionAdapter sql, Mutation mutation) {
         String table = quoted(mutation.table());
         String idColumn = quoted(mutation.idColumn());
@@ -321,6 +329,17 @@ public final class SqliteModelCheckedCommittedTarget {
                     "committed-event predecessor version mismatch");
         }
         List<Object> args = new ArrayList<>();
+        writeMutation(mutation, idColumn, versionColumn, args, sql, table);
+        verifyReadback(sql, mutation);
+    }
+
+    private static void writeMutation(
+            Mutation mutation,
+            String idColumn,
+            String versionColumn,
+            List<Object> args,
+            SqlExecutionAdapter sql,
+            String table) {
         if ("create".equals(mutation.operation())) {
             List<String> columns = new ArrayList<>(List.of(idColumn, versionColumn));
             args.add(mutation.id());
@@ -332,23 +351,22 @@ public final class SqliteModelCheckedCommittedTarget {
             sql.update("INSERT INTO " + table + " (" + String.join(", ", columns) + ") VALUES ("
                     + String.join(", ", java.util.Collections.nCopies(args.size(), "?")) + ")",
                     args.toArray());
-        } else {
-            List<String> assignments = new ArrayList<>(List.of(versionColumn + " = ?"));
-            args.add(mutation.committedVersion());
-            for (Field field : mutation.fields()) {
-                assignments.add(quoted(field.column()) + " = ?");
-                args.add(field.value());
-            }
-            args.add(mutation.id());
-            args.add(mutation.baseVersion());
-            int changed = sql.update("UPDATE " + table + " SET " + String.join(", ", assignments)
-                    + " WHERE " + idColumn + " = ? AND " + versionColumn + " = ?", args.toArray());
-            if (changed != 1) {
-                throw new SqliteCommittedEventStore.CommittedEventException("VERSION_CONFLICT",
-                        "committed-event predecessor version mismatch");
-            }
+            return;
         }
-        verifyReadback(sql, mutation);
+        List<String> assignments = new ArrayList<>(List.of(versionColumn + " = ?"));
+        args.add(mutation.committedVersion());
+        for (Field field : mutation.fields()) {
+            assignments.add(quoted(field.column()) + " = ?");
+            args.add(field.value());
+        }
+        args.add(mutation.id());
+        args.add(mutation.baseVersion());
+        int changed = sql.update("UPDATE " + table + " SET " + String.join(", ", assignments)
+                + " WHERE " + idColumn + " = ? AND " + versionColumn + " = ?", args.toArray());
+        if (changed != 1) {
+            throw new SqliteCommittedEventStore.CommittedEventException("VERSION_CONFLICT",
+                    "committed-event predecessor version mismatch");
+        }
     }
 
     static void verifyReadback(SqlExecutionAdapter sql, Mutation mutation) {

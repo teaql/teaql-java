@@ -26,21 +26,21 @@ public final class DynamicFieldValues {
         // Presence is a view of the private payload map, not a copied field-name set per row.
         if (this.values.values().stream().allMatch(DynamicFieldValue::isLoaded)) {
             selectedCodes = this.values.keySet();
-        } else {
-            selectedCodes = Collections.unmodifiableSet(new java.util.AbstractSet<>() {
-                @Override public java.util.Iterator<String> iterator() {
-                    return DynamicFieldValues.this.values.entrySet().stream()
-                            .filter(entry -> entry.getValue().isLoaded()).map(Map.Entry::getKey).iterator();
-                }
-                @Override public int size() {
-                    return (int) DynamicFieldValues.this.values.values().stream().filter(DynamicFieldValue::isLoaded).count();
-                }
-                @Override public boolean contains(Object code) {
-                    DynamicFieldValue value = DynamicFieldValues.this.values.get(code);
-                    return value != null && value.isLoaded();
-                }
-            });
+            return;
         }
+        selectedCodes = Collections.unmodifiableSet(new java.util.AbstractSet<>() {
+            @Override public java.util.Iterator<String> iterator() {
+                return DynamicFieldValues.this.values.entrySet().stream()
+                        .filter(entry -> entry.getValue().isLoaded()).map(Map.Entry::getKey).iterator();
+            }
+            @Override public int size() {
+                return (int) DynamicFieldValues.this.values.values().stream().filter(DynamicFieldValue::isLoaded).count();
+            }
+            @Override public boolean contains(Object code) {
+                DynamicFieldValue value = DynamicFieldValues.this.values.get(code);
+                return value != null && value.isLoaded();
+            }
+        });
     }
 
     public static DynamicFieldValues empty() {

@@ -32,13 +32,15 @@ public final class FieldLayout {
         synchronized FieldLayout install(FieldLayout candidate) {
             if (layout == null) {
                 layout = candidate;
-            } else if (!layout.generated || !layout.revision.equals(candidate.revision)
-                    || !layout.indexes.equals(candidate.indexes) || !layout.aliases.equals(candidate.aliases)
-                    || !layout.members.equals(candidate.members)
-                    || !layout.relations.equals(candidate.relations)
-                    || !layout.jsonNames.equals(candidate.jsonNames)
-                    || !layout.jsonAcceptedNames.equals(candidate.jsonAcceptedNames)) {
-                throw new IllegalArgumentException("Incompatible or late generated field-layout installation: " + candidate.entityType.getName());
+                return layout;
+            }
+            if (!layout.generated || !layout.revision.equals(candidate.revision)
+             || !layout.indexes.equals(candidate.indexes) || !layout.aliases.equals(candidate.aliases)
+             || !layout.members.equals(candidate.members)
+             || !layout.relations.equals(candidate.relations)
+             || !layout.jsonNames.equals(candidate.jsonNames)
+             || !layout.jsonAcceptedNames.equals(candidate.jsonAcceptedNames)) {
+            throw new IllegalArgumentException("Incompatible or late generated field-layout installation: " + candidate.entityType.getName());
             }
             return layout;
         }

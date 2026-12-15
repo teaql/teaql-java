@@ -19,12 +19,7 @@ final class MemoryAggregations {
         for (var dimension : request.getDimensions()) dimension(dimension.getExpression());
 
         var groups = new LinkedHashMap<List<Object>, List<Entity>>();
-        if (request.getDimensions().isEmpty()) groups.put(List.of(), new ArrayList<>(rows));
-        else for (var row : rows) {
-            // Stream.toList permits a real null dimension; List.copyOf does not.
-            var key = request.getDimensions().stream().map(d -> value(dimension(d.getExpression()), row)).toList();
-            groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row);
-        }
+        groupRows(request, groups, rows);
         var data = new ArrayList<AggregationItem>();
         groups.forEach((key, members) -> {
             var item = new AggregationItem();
@@ -33,6 +28,21 @@ final class MemoryAggregations {
             data.add(item);
         });
         var result = new AggregationResult(); result.setName(request.getName()); result.setData(data); return result;
+    }
+
+    private static void groupRows(
+            Aggregations request,
+            LinkedHashMap<List<Object>, List<Entity>> groups,
+            List<? extends Entity> rows) {
+        if (request.getDimensions().isEmpty()) {
+            groups.put(List.of(), new ArrayList<>(rows));
+            return;
+        }
+        for (var row : rows) {
+        // Stream.toList permits a real null dimension; List.copyOf does not.
+        var key = request.getDimensions().stream().map(d -> value(dimension(d.getExpression()), row)).toList();
+        groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row);
+        }
     }
 
     private static AggrExpression aggregate(Expression expression) {

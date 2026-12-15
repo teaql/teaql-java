@@ -430,9 +430,11 @@ public class TeaQLRuntime implements AutoCloseable {
         int requested = slice.getSize();
         if (requested <= 0) {
             slice.setSize(hardLimit);
-        } else if (requested > hardLimit) {
-            throw new TeaQLRuntimeException("[QUERY HARD LIMIT] Requested limit " + requested
-                    + " exceeds hard limit " + hardLimit);
+            return;
+        }
+        if (requested > hardLimit) {
+        throw new TeaQLRuntimeException("[QUERY HARD LIMIT] Requested limit " + requested
+             + " exceeds hard limit " + hardLimit);
         }
     }
 
@@ -612,10 +614,12 @@ public class TeaQLRuntime implements AutoCloseable {
     public void saveGraph(UserContext context, Object items) {
         if (items instanceof Entity) {
             saveGraph(context, (Entity) items);
-        } else if (items instanceof Collection) {
-            for (Object item : (Collection<?>) items) {
-                saveGraph(context, item);
-            }
+            return;
+        }
+        if (items instanceof Collection) {
+        for (Object item : (Collection<?>) items) {
+         saveGraph(context, item);
+        }
         }
     }
 
@@ -738,73 +742,75 @@ public class TeaQLRuntime implements AutoCloseable {
             };
             List<PendingMutation> completed;
             try {
-                if (mutationExecutor instanceof TransactionExecutor transactionExecutor) {
-                    boolean ownsPhysicalTransaction = transactionExecutor.ownsNextPhysicalTransaction(context);
-                    completed = transactionExecutor.executeInTransaction(context, () -> {
-                        completion.synchronizedTransaction = transactionExecutor.registerTransactionSynchronization(
-                                context, completion::deliver, rollback, fenceUnknown);
-                        if (scope != null && !completion.synchronizedTransaction)
-                            throw new IllegalStateException("The data service cannot register transaction completion");
-                        Map<EntityKey, Map<String, Object>> committedPreimages =
-                                committedMutationRecorder == null ? Map.of()
-                                        : captureCommittedPreimages(context, mutationExecutor, mutationPlan);
-                        io.teaql.data.dynamic.DynamicFieldsFacade dynamic = null;
-                        if (!dynamicRequests.isEmpty()) {
-                            dynamic = context.dynamicFields().comment(intent.comment()).purpose("runtime: persist audited graph extensions");
-                            dynamic.prepareGraphMutations(transactionExecutor.transactionResource(), dynamicRequests);
-                        }
-                        // Transaction registration and dynamic preparation are extension
-                        // points too; none may substitute an unreviewed pending plan.
-                        requireReviewedPlan.run();
-                        List<PendingMutation> results = executeLedgerPlan(context, reviewed, mutationExecutor,
-                                realEntities, governance, intent, traceScopes, graphScope);
-                        if (dynamic != null) {
-                            dynamic.applyGraphMutations(transactionExecutor.transactionResource(), dynamicRequests);
-                            for (var entry : dynamicChanges.entrySet()) {
-                                if (entityMutationLedger.deletedKeys().contains(entry.getKey())) continue;
-                                BaseEntity target = realEntities.get(entry.getKey());
-                                if (target == null) throw new TeaQLRuntimeException("Dynamic mutation has no materialized target");
-                                var selection = new io.teaql.data.dynamic.DynamicFieldSelection();
-                                Set<String> codes = new TreeSet<>(target.dynamicFields().selectedCodes());
-                                codes.addAll(entry.getValue().keySet());
-                                for (String code : codes) selection.select(code, target.dynamicFields().metadata().requireType(code));
-                                var value = dynamic.owner(entry.getKey().entity(), entry.getKey().id()).readAll(selection);
-                                if (value == null) throw new TeaQLRuntimeException("Dynamic mutation readback omitted owner");
-                                dynamicReadbacks.put(entry.getKey(), value);
+                java.util.function.Supplier<List<PendingMutation>> executePlan = () -> {
+                    if (mutationExecutor instanceof TransactionExecutor transactionExecutor) {
+                        boolean ownsPhysicalTransaction = transactionExecutor.ownsNextPhysicalTransaction(context);
+                        return transactionExecutor.executeInTransaction(context, () -> {
+                            completion.synchronizedTransaction = transactionExecutor.registerTransactionSynchronization(
+                                    context, completion::deliver, rollback, fenceUnknown);
+                            if (scope != null && !completion.synchronizedTransaction)
+                                throw new IllegalStateException("The data service cannot register transaction completion");
+                            Map<EntityKey, Map<String, Object>> committedPreimages =
+                                    committedMutationRecorder == null ? Map.of()
+                                            : captureCommittedPreimages(context, mutationExecutor, mutationPlan);
+                            io.teaql.data.dynamic.DynamicFieldsFacade dynamic = null;
+                            if (!dynamicRequests.isEmpty()) {
+                                dynamic = context.dynamicFields().comment(intent.comment()).purpose("runtime: persist audited graph extensions");
+                                dynamic.prepareGraphMutations(transactionExecutor.transactionResource(), dynamicRequests);
                             }
-                        }
-                        if (committedMutationRecorder != null && !results.isEmpty()) {
-                            committedMutationRecorder.record(context, transactionExecutor.transactionResource(),
-                                    intent, freezeCommittedFacts(results, committedPreimages));
-                        }
-                        // Verify before graph completion changes versions/clears intent.
-                        // A late provider edit must roll back this transaction instead.
-                        reviewed.requireUnchanged(
-                                buildMutationPlan(entity, entityMutationLedger, realEntities, intent, mutationPlan.executionId()),
-                                entityMutationLedger, true);
-                        if (completion.synchronizedTransaction) {
-                            prepareCommittedAudits(context, results, completion);
-                            // A joined save must present authoritative versions to later saves in
-                            // the same transaction. An owned save may reconcile after durable commit.
-                            Runnable reconcile = () -> completeGraphPlan(results, dynamicReadbacks,
-                                    realEntities, entityMutationLedger);
-                            if (ownsPhysicalTransaction) completion.reconcile = reconcile;
-                            else reconcile.run();
-                        }
-                        return results;
-                    });
-                } else {
+                            // Transaction registration and dynamic preparation are extension
+                            // points too; none may substitute an unreviewed pending plan.
+                            requireReviewedPlan.run();
+                            List<PendingMutation> results = executeLedgerPlan(context, reviewed, mutationExecutor,
+                                    realEntities, governance, intent, traceScopes, graphScope);
+                            if (dynamic != null) {
+                                dynamic.applyGraphMutations(transactionExecutor.transactionResource(), dynamicRequests);
+                                for (var entry : dynamicChanges.entrySet()) {
+                                    if (entityMutationLedger.deletedKeys().contains(entry.getKey())) continue;
+                                    BaseEntity target = realEntities.get(entry.getKey());
+                                    if (target == null) throw new TeaQLRuntimeException("Dynamic mutation has no materialized target");
+                                    var selection = new io.teaql.data.dynamic.DynamicFieldSelection();
+                                    Set<String> codes = new TreeSet<>(target.dynamicFields().selectedCodes());
+                                    codes.addAll(entry.getValue().keySet());
+                                    for (String code : codes) selection.select(code, target.dynamicFields().metadata().requireType(code));
+                                    var value = dynamic.owner(entry.getKey().entity(), entry.getKey().id()).readAll(selection);
+                                    if (value == null) throw new TeaQLRuntimeException("Dynamic mutation readback omitted owner");
+                                    dynamicReadbacks.put(entry.getKey(), value);
+                                }
+                            }
+                            if (committedMutationRecorder != null && !results.isEmpty()) {
+                                committedMutationRecorder.record(context, transactionExecutor.transactionResource(),
+                                        intent, freezeCommittedFacts(results, committedPreimages));
+                            }
+                            // Verify before graph completion changes versions/clears intent.
+                            // A late provider edit must roll back this transaction instead.
+                            reviewed.requireUnchanged(
+                                    buildMutationPlan(entity, entityMutationLedger, realEntities, intent, mutationPlan.executionId()),
+                                    entityMutationLedger, true);
+                            if (completion.synchronizedTransaction) {
+                                prepareCommittedAudits(context, results, completion);
+                                // A joined save must present authoritative versions to later saves in
+                                // the same transaction. An owned save may reconcile after durable commit.
+                                Runnable reconcile = () -> completeGraphPlan(results, dynamicReadbacks,
+                                        realEntities, entityMutationLedger);
+                                reconcileGraph(ownsPhysicalTransaction, completion, reconcile);
+                            }
+                            return results;
+                        });
+                    }
                     if (committedMutationRecorder != null) {
                         throw new TeaQLRuntimeException("Committed mutation capture requires one provider transaction");
                     }
                     if (!dynamicRequests.isEmpty()) throw new TeaQLRuntimeException("DYNAMIC_FIELD_TRANSACTION_BINDING_REQUIRED: native graph executor has no transaction");
                     requireReviewedPlan.run();
-                    completed = executeLedgerPlan(
+                    List<PendingMutation> results = executeLedgerPlan(
                             context, reviewed, mutationExecutor, realEntities, governance, intent, traceScopes, graphScope);
                     reviewed.requireUnchanged(
                             buildMutationPlan(entity, entityMutationLedger, realEntities, intent, mutationPlan.executionId()),
                             entityMutationLedger, true);
-                }
+                    return results;
+                };
+                completed = executePlan.get();
             } catch (TransactionOutcomeUnknownException failure) {
                 // The JDBC commit acknowledgement can fail after durable commit.
                 // Restoring the old version would make this graph appear retryable.
@@ -831,6 +837,14 @@ public class TeaQLRuntime implements AutoCloseable {
             telemetryScope.failure(error);
             throw error;
         }
+    }
+
+    private void reconcileGraph(boolean ownsPhysicalTransaction, GraphCompletion completion, Runnable reconcile) {
+        if (ownsPhysicalTransaction) {
+            completion.reconcile = reconcile;
+            return;
+        }
+        reconcile.run();
     }
 
     private void requireGraphReplayAllowed(Entity entity, ContextTransaction scope, Set<Entity> visited) {
@@ -970,14 +984,16 @@ public class TeaQLRuntime implements AutoCloseable {
                 Object value = entity.getProperty(property.getName());
                 if (value instanceof Entity child) {
                     checkGraphMutations(context, child, childLocation, visited);
-                } else if (value instanceof Iterable<?> children) {
-                    int index = 0;
-                    for (Object child : children) {
-                        if (child instanceof Entity related) {
-                            checkGraphMutations(context, related, childLocation.element(index), visited);
-                        }
-                        index++;
-                    }
+                    continue;
+                }
+                if (value instanceof Iterable<?> children) {
+                int index = 0;
+                for (Object child : children) {
+                 if (child instanceof Entity related) {
+                     checkGraphMutations(context, related, childLocation.element(index), visited);
+                 }
+                 index++;
+                }
                 }
             }
         }
@@ -1058,18 +1074,22 @@ public class TeaQLRuntime implements AutoCloseable {
                 Object value = entity.getProperty(prop.getName());
                 if (value instanceof Entity relEntity) {
                     visitor.accept(relEntity);
-                } else if (value instanceof Collection<?> collection) {
+                    continue;
+                }
+                if (value instanceof Collection<?> collection) {
                     for (Object item : collection) {
                         if (item instanceof Entity relEntity) {
                             visitor.accept(relEntity);
                         }
                     }
-                } else if (value instanceof Iterable<?> iterable) {
-                    for (Object item : iterable) {
-                        if (item instanceof Entity relEntity) {
-                            visitor.accept(relEntity);
-                        }
-                    }
+                    continue;
+                }
+                if (value instanceof Iterable<?> iterable) {
+                for (Object item : iterable) {
+                 if (item instanceof Entity relEntity) {
+                     visitor.accept(relEntity);
+                 }
+                }
                 }
             }
         }
@@ -1137,19 +1157,8 @@ public class TeaQLRuntime implements AutoCloseable {
             BaseEntity target = realEntities.get(key);
             MutationOperationKind kind;
             Map<String, Object> changes;
-            if (deleted.contains(key)) {
-                kind = MutationOperationKind.DELETE;
-                changes = Map.of();
-            } else {
-                changes = changesWithDynamic(changeSet, key);
-                if (created.contains(key) || key.id() == null) {
-                    kind = MutationOperationKind.CREATE;
-                } else if (ledger.recoveredKeys().contains(key)) {
-                    kind = MutationOperationKind.RECOVER;
-                } else {
-                    kind = MutationOperationKind.UPDATE;
-                }
-            }
+            kind = mutationKind(key, deleted, created, ledger);
+            changes = kind == MutationOperationKind.DELETE ? Map.of() : changesWithDynamic(changeSet, key);
             Long originalVersion = ledger.getOriginalVersion(key);
             if (originalVersion == null && target != null) originalVersion = target.getVersion();
             operations.add(new MutationOperation(kind, key, originalVersion, changes));
@@ -1160,6 +1169,14 @@ public class TeaQLRuntime implements AutoCloseable {
                 rootEntity.typeName(),
                 intent.auditReason(),
                 operations);
+    }
+
+    private static MutationOperationKind mutationKind(EntityKey key, Set<EntityKey> deleted,
+                                                       Set<EntityKey> created, EntityMutationLedger ledger) {
+        if (deleted.contains(key)) return MutationOperationKind.DELETE;
+        if (created.contains(key) || key.id() == null) return MutationOperationKind.CREATE;
+        if (ledger.recoveredKeys().contains(key)) return MutationOperationKind.RECOVER;
+        return MutationOperationKind.UPDATE;
     }
 
     private MutationGovernanceSnapshot reviewMutationPlan(
@@ -1185,30 +1202,10 @@ public class TeaQLRuntime implements AutoCloseable {
         MutationPolicyApprovalStatus approvalStatus;
         List<String> warnings = new ArrayList<>();
 
-        if (resolved.isEmpty()) {
-            source = MutationPolicySource.GENERATED_DEFAULT;
-            approvalStatus = MutationPolicyApprovalStatus.NOT_APPLICABLE;
-            warnings.add("MUTATION-POLICY-001");
-        } else {
-            source = MutationPolicySource.CUSTOMER;
-            MutationPolicy policy = resolved.get();
-            identity = Objects.requireNonNull(policy.identity(), "MutationPolicy.identity()");
-            MutationDecision decision = Objects.requireNonNull(
-                    policy.review(context, plan), "MutationPolicy.review()");
-            if (!decision.allowed()) {
-                throw RuntimeLoggingTelemetry.policyRejection(
-                        "[MUTATION POLICY DENIED] " + decision.code() + ": "
-                                + (decision.message() == null ? "mutation rejected" : decision.message()));
-            }
-            boolean approved = mutationPolicyApprovalProvider.findApproval(identity)
-                    .map(MutationPolicyApproval::policy)
-                    .filter(identity::equals)
-                    .isPresent();
-            approvalStatus = approved
-                    ? MutationPolicyApprovalStatus.APPROVED
-                    : MutationPolicyApprovalStatus.MISSING;
-            if (!approved) warnings.add("MUTATION-POLICY-002");
-        }
+        var policyReview = reviewPolicy(resolved, context, plan, warnings);
+        source = policyReview.source();
+        identity = policyReview.identity();
+        approvalStatus = policyReview.approvalStatus();
 
         List<MutationOperationSummary> operationSummaries = plan.operations().stream()
                 .map(operation -> new MutationOperationSummary(
@@ -1223,6 +1220,41 @@ public class TeaQLRuntime implements AutoCloseable {
             emitMutationGovernanceWarning(context, snapshot, warning);
         }
         return snapshot;
+    }
+
+    private record PolicyReview(MutationPolicySource source, MutationPolicyIdentity identity,
+                                MutationPolicyApprovalStatus approvalStatus) {}
+
+    private PolicyReview reviewPolicy(Optional<MutationPolicy> resolved, UserContext context,
+                                      MutationPlan plan, List<String> warnings) {
+        MutationPolicySource source;
+        MutationPolicyIdentity identity = null;
+        MutationPolicyApprovalStatus approvalStatus;
+        if (resolved.isEmpty()) {
+            source = MutationPolicySource.GENERATED_DEFAULT;
+            approvalStatus = MutationPolicyApprovalStatus.NOT_APPLICABLE;
+            warnings.add("MUTATION-POLICY-001");
+            return new PolicyReview(source, identity, approvalStatus);
+        }
+        source = MutationPolicySource.CUSTOMER;
+        MutationPolicy policy = resolved.get();
+        identity = Objects.requireNonNull(policy.identity(), "MutationPolicy.identity()");
+        MutationDecision decision = Objects.requireNonNull(
+                policy.review(context, plan), "MutationPolicy.review()");
+        if (!decision.allowed()) {
+            throw RuntimeLoggingTelemetry.policyRejection(
+                    "[MUTATION POLICY DENIED] " + decision.code() + ": "
+                            + (decision.message() == null ? "mutation rejected" : decision.message()));
+        }
+        boolean approved = mutationPolicyApprovalProvider.findApproval(identity)
+                .map(MutationPolicyApproval::policy)
+                .filter(identity::equals)
+                .isPresent();
+        approvalStatus = approved
+                ? MutationPolicyApprovalStatus.APPROVED
+                : MutationPolicyApprovalStatus.MISSING;
+        if (!approved) warnings.add("MUTATION-POLICY-002");
+        return new PolicyReview(source, identity, approvalStatus);
     }
 
     private void emitMutationGovernanceWarning(
@@ -1340,9 +1372,9 @@ public class TeaQLRuntime implements AutoCloseable {
             boolean isNew = newKeys.contains(key) || key.id() == null;
             if (isNew) {
                 insertBatches.computeIfAbsent(key.entity(), k -> new ArrayList<>()).add(key);
-            } else {
-                updateBatches.computeIfAbsent(key.entity(), k -> new ArrayList<>()).add(key);
+                continue;
             }
+            updateBatches.computeIfAbsent(key.entity(), k -> new ArrayList<>()).add(key);
         }
 
         // 3. Execute Inserts
@@ -1445,8 +1477,11 @@ public class TeaQLRuntime implements AutoCloseable {
             if (operation.kind() == MutationOperationKind.DELETE) continue;
             operation.changedValues().forEach((field, value) -> {
                 if (value instanceof io.teaql.data.dynamic.DynamicFieldMutation mutation
-                        && field.equals("#" + mutation.code())) changes.setDynamic(operation.entity(), mutation);
-                else changes.set(operation.entity(), field, value);
+                        && field.equals("#" + mutation.code())) {
+                    changes.setDynamic(operation.entity(), mutation);
+                    return;
+                }
+                changes.set(operation.entity(), field, value);
             });
         }
         return changes;
@@ -1474,16 +1509,21 @@ public class TeaQLRuntime implements AutoCloseable {
             for (var audit : audits) {
                 try { failedDeliveries += audit.getAsInt(); }
                 catch (RuntimeException | Error error) {
-                    if (failure == null) failure = error; else if (failure != error) failure.addSuppressed(error);
+                    failure = combineFailures(failure, error);
                 }
             }
             if (failedDeliveries != 0) {
                 var auditFailure = new AuditDeliveryAfterCommitException(failedDeliveries);
-                if (failure == null) failure = auditFailure;
-                else failure.addSuppressed(auditFailure);
+                failure = combineFailures(failure, auditFailure);
             }
             if (failure instanceof Error error) throw error;
             if (failure instanceof RuntimeException error) throw error;
+        }
+
+        private static Throwable combineFailures(Throwable failure, Throwable next) {
+            if (failure == null) return next;
+            if (failure != next) failure.addSuppressed(next);
+            return failure;
         }
     }
 
@@ -1779,15 +1819,25 @@ public class TeaQLRuntime implements AutoCloseable {
         if (!(entity instanceof BaseEntity baseEntity) || !visited.add(entity)) return;
         EntityKey key = new EntityKey(baseEntity.typeName(), baseEntity.getId());
         PersistenceState state = states.get(baseEntity);
+        restoreEntityState(ledger, key, baseEntity, state);
+        visitRelatedEntities(entity, related ->
+                restoreGraphPersistenceState(related, ledger, states, visited));
+    }
+
+    private void restoreEntityState(
+            EntityMutationLedger ledger,
+            EntityKey key,
+            BaseEntity baseEntity,
+            PersistenceState state) {
         if (ledger.isNew(key)) {
             baseEntity.__internalRestorePersistenceState(
                     null, io.teaql.core.EntityStatus.NEW, false);
-        } else if (state != null) {
-            baseEntity.__internalRestorePersistenceState(
-                    state.version(), state.status(), state.versionLoaded());
+            return;
         }
-        visitRelatedEntities(entity, related ->
-                restoreGraphPersistenceState(related, ledger, states, visited));
+        if (state != null) {
+        baseEntity.__internalRestorePersistenceState(
+             state.version(), state.status(), state.versionLoaded());
+        }
     }
 
     private void applyPersistedEntity(
@@ -1956,8 +2006,11 @@ public class TeaQLRuntime implements AutoCloseable {
                     failures++;
                 }
             }
-            if (failures == 0) telemetryScope.success();
-            else telemetryScope.failure(new AuditDeliveryAfterCommitException(failures));
+            if (failures == 0) {
+                telemetryScope.success();
+                return failures;
+            }
+            telemetryScope.failure(new AuditDeliveryAfterCommitException(failures));
             return failures;
         } catch (RuntimeException | Error error) {
             telemetryScope.failure(error);

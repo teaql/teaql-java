@@ -403,8 +403,11 @@ public class SmartList<T> implements Iterable<T> {
         for (T item : incoming) {
             K itemKey = key.apply(item);
             Integer position = positions.get(itemKey);
-            if (position != null) set(position, item);
-            else { positions.put(itemKey, size()); add(item); }
+            if (position != null) {
+                set(position, item);
+                continue;
+            }
+            positions.put(itemKey, size()); add(item);
         }
     }
 

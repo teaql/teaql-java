@@ -50,16 +50,31 @@ final class RuntimeQueryStream<T> implements Spliterator<T> {
         Throwable failure = original;
         try (var activation = scope.activate()) { source.close(); }
         catch (RuntimeException | Error closeFailure) {
-            if (failure == null) failure = closeFailure;
-            else if (failure != closeFailure) failure.addSuppressed(closeFailure);
+            failure = combineFailures(failure, closeFailure);
         }
-        if (failure != null) scope.failure(failure);
-        else if (cancelled) scope.failure(new CancellationException());
-        else scope.success(Map.of("teaql.result.cardinality", delivered));
+        completeScope(failure, cancelled);
         if (original == null) {
             if (failure instanceof RuntimeException error) throw error;
             if (failure instanceof Error error) throw error;
         }
+    }
+
+    private static Throwable combineFailures(Throwable failure, Throwable next) {
+        if (failure == null) return next;
+        if (failure != next) failure.addSuppressed(next);
+        return failure;
+    }
+
+    private void completeScope(Throwable failure, boolean cancelled) {
+        if (failure != null) {
+            scope.failure(failure);
+            return;
+        }
+        if (cancelled) {
+            scope.failure(new CancellationException());
+            return;
+        }
+        scope.success(Map.of("teaql.result.cardinality", delivered));
     }
 
     @Override public Spliterator<T> trySplit() { return null; }

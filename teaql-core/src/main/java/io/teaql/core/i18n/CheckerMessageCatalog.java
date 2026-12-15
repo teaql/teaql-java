@@ -28,17 +28,18 @@ public final class CheckerMessageCatalog {
         public String render(Map<String, ?> arguments) {
             StringBuilder output = new StringBuilder();
             for (Node node : nodes) {
-                if (node.argument() == null) output.append(node.literal());
-                else {
-                    Object value = arguments.get(node.argument());
-                    if (value == null) throw invalid("Missing template argument");
-                    Class<?> type = value.getClass();
-                    if (!(value instanceof String) && type != Integer.class && type != Long.class
-                            && type != Short.class && type != Byte.class && type != Double.class && type != Float.class
-                            && type != java.math.BigDecimal.class && type != java.math.BigInteger.class)
-                        throw invalid("Template arguments must be projected scalar data");
-                    output.append(value);
+                if (node.argument() == null) {
+                    output.append(node.literal());
+                    continue;
                 }
+                Object value = arguments.get(node.argument());
+                if (value == null) throw invalid("Missing template argument");
+                Class<?> type = value.getClass();
+                if (!(value instanceof String) && type != Integer.class && type != Long.class
+                        && type != Short.class && type != Byte.class && type != Double.class && type != Float.class
+                        && type != java.math.BigDecimal.class && type != java.math.BigInteger.class)
+                    throw invalid("Template arguments must be projected scalar data");
+                output.append(value);
             }
             return output.toString();
         }

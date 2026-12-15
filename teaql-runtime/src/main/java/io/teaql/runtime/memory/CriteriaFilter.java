@@ -173,9 +173,7 @@ public class CriteriaFilter<T extends Entity> implements Filter<T> {
     @SuppressWarnings("unchecked")
     private boolean membership(Object propertyValue, Object candidates, boolean negated) {
         int length;
-        if (candidates instanceof List<?> list) length = list.size();
-        else if (ArrayUtil.isArray(candidates)) length = ArrayUtil.length(candidates);
-        else throw new TeaQLRuntimeException("memory membership requires a list or array parameter");
+        length = membershipSize(candidates);
         if (length == 0) return negated;
         if (propertyValue == null) return false;
         boolean hasNull = false;
@@ -185,6 +183,16 @@ public class CriteriaFilter<T extends Entity> implements Filter<T> {
             if (ObjectUtil.compare((Comparable) propertyValue, (Comparable) candidate) == 0) return !negated;
         }
         return negated && !hasNull;
+    }
+
+    private int membershipSize(Object candidates) {
+        if (candidates instanceof List<?> list) {
+            return list.size();
+        }
+        if (ArrayUtil.isArray(candidates)) {
+            return ArrayUtil.length(candidates);
+        }
+        throw new TeaQLRuntimeException("memory membership requires a list or array parameter");
     }
 
     public boolean oneOperatorCriteria(T entity, OneOperatorCriteria oneOperatorCriteria) {
@@ -198,8 +206,8 @@ public class CriteriaFilter<T extends Entity> implements Filter<T> {
         if (operator == Operator.IS_NOT_NULL) {
             return ObjectUtil.isNotNull(entity.getProperty(propertyName));
         }
-        else if (operator == Operator.IS_NULL) {
-            return ObjectUtil.isNull(entity.getProperty(propertyName));
+        if (operator == Operator.IS_NULL) {
+        return ObjectUtil.isNull(entity.getProperty(propertyName));
         }
         throw new TeaQLRuntimeException("unsupported operator in oneOperatorCriteria:" + operator);
     }
@@ -210,9 +218,7 @@ public class CriteriaFilter<T extends Entity> implements Filter<T> {
             if (expression instanceof SearchCriteria sub) {
                 return !accept(entity, sub);
             }
-            else {
-                throw new TeaQLRuntimeException("unexpected search criteria in not:" + expression);
-            }
+            throw new TeaQLRuntimeException("unexpected search criteria in not:" + expression);
         }
         return false;
     }
@@ -225,10 +231,9 @@ public class CriteriaFilter<T extends Entity> implements Filter<T> {
                 if (accept) {
                     return true;
                 }
+                continue;
             }
-            else {
-                throw new TeaQLRuntimeException("unexpected search criteria in or:" + expression);
-            }
+            throw new TeaQLRuntimeException("unexpected search criteria in or:" + expression);
         }
         return false;
     }
@@ -241,10 +246,9 @@ public class CriteriaFilter<T extends Entity> implements Filter<T> {
                 if (!accept) {
                     return false;
                 }
+                continue;
             }
-            else {
-                throw new TeaQLRuntimeException("unexpected search criteria in and:" + expression);
-            }
+            throw new TeaQLRuntimeException("unexpected search criteria in and:" + expression);
         }
         return true;
     }

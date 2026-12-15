@@ -65,24 +65,28 @@ public class TeaQLModule extends SimpleModule {
         var checked = read ? checkedReaders : checkedWriters;
         if (checked.contains(mapper)) return;
         try {
-            if (read) {
-                var context = ((DefaultDeserializationContext) mapper.getDeserializationContext())
-                        .createDummyInstance(mapper.getDeserializationConfig());
-                for (Class<?> type : modelNames.keySet()) {
-                    Object reader = context.findRootValueDeserializer(mapper.constructType(type));
-                    if (!(reader instanceof TypedEntityJsonDeserializer)) throw ProtectedEntityJson.unavailable();
-                }
-            } else {
-                var provider = mapper.getSerializerProviderInstance();
-                for (Class<?> type : modelNames.keySet()) {
-                    if (!BaseEntityJsonSerializer.class.equals(provider.findValueSerializer(type).getClass()))
-                        throw ProtectedEntityJson.unavailable();
-                }
-            }
+            verifyHandlers(read, mapper);
         } catch (JsonMappingException error) {
             throw ProtectedEntityJson.unavailable();
         }
         checked.add(mapper);
+    }
+
+    private void verifyHandlers(boolean read, ObjectMapper mapper) throws JsonMappingException {
+        if (read) {
+            var context = ((DefaultDeserializationContext) mapper.getDeserializationContext())
+                    .createDummyInstance(mapper.getDeserializationConfig());
+            for (Class<?> type : modelNames.keySet()) {
+                Object reader = context.findRootValueDeserializer(mapper.constructType(type));
+                if (!(reader instanceof TypedEntityJsonDeserializer)) throw ProtectedEntityJson.unavailable();
+            }
+            return;
+        }
+        var provider = mapper.getSerializerProviderInstance();
+        for (Class<?> type : modelNames.keySet()) {
+            if (!BaseEntityJsonSerializer.class.equals(provider.findValueSerializer(type).getClass()))
+                throw ProtectedEntityJson.unavailable();
+        }
     }
 
     @SuppressWarnings("unchecked")

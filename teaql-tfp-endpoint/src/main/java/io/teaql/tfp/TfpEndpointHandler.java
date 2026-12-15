@@ -113,9 +113,15 @@ public class TfpEndpointHandler {
         for (JsonNode order : iterable(root.path("orderItems"))) {
             String field = mapField(fields, order.path("field").asText());
             String direction = order.path("direction").asText();
-            if ("Asc".equalsIgnoreCase(direction)) request.addOrderByAscending(field);
-            else if ("Desc".equalsIgnoreCase(direction)) request.addOrderByDescending(field);
-            else throw new TfpEndpointException("TFP_INVALID_REQUEST", "Unsupported order direction");
+            if ("Asc".equalsIgnoreCase(direction)) {
+                request.addOrderByAscending(field);
+                continue;
+            }
+            if ("Desc".equalsIgnoreCase(direction)) {
+                request.addOrderByDescending(field);
+                continue;
+            }
+            throw new TfpEndpointException("TFP_INVALID_REQUEST", "Unsupported order direction");
         }
         for (JsonNode selected : iterable(root.path("selectItems"))) {
             request.selectProperty(mapField(fields, selected.asText()));
@@ -131,6 +137,24 @@ public class TfpEndpointHandler {
         var result = queryExecutor.query(context, queryRequest);
 
         Map<String, Object> response = new HashMap<>();
+        putQueryData(result, response, request, trusted);
+        response.put("resultCode", 0);
+        response.put("status", "YES");
+        Object data = response.get("data");
+        scope.success(Map.of("teaql.result.cardinality",
+                data instanceof java.util.Collection<?> collection ? collection.size() : 0));
+        return response;
+        } catch (Exception | Error error) {
+            scope.failure(error);
+            throw error;
+        }
+    }
+
+    private void putQueryData(
+            io.teaql.core.QueryResult result,
+            Map<String, Object> response,
+            BaseRequest.TempRequest request,
+            TrustedFederalContext trusted) {
         if (result instanceof DefaultQueryResult) {
             var list = ((DefaultQueryResult) result).getResult();
             response.put("data", list.getData());
@@ -142,20 +166,10 @@ public class TfpEndpointHandler {
                         : wireFacetRows(values, facet.getRequest(), trusted));
             });
             response.put("facets", facetData);
-        } else {
-            response.put("data", Collections.emptyList());
-            response.put("facets", Collections.emptyMap());
+            return;
         }
-        response.put("resultCode", 0);
-        response.put("status", "YES");
-        Object data = response.get("data");
-        scope.success(Map.of("teaql.result.cardinality",
-                data instanceof java.util.Collection<?> collection ? collection.size() : 0));
-        return response;
-        } catch (Exception | Error error) {
-            scope.failure(error);
-            throw error;
-        }
+        response.put("data", Collections.emptyList());
+        response.put("facets", Collections.emptyMap());
     }
 
     private java.util.List<Map<String, Object>> wireFacetRows(io.teaql.core.SmartList values,
@@ -224,9 +238,15 @@ public class TfpEndpointHandler {
         for (JsonNode order : iterable(root.path("orderItems"))) {
             String field = mapField(fields, order.path("field").asText());
             String direction = order.path("direction").asText();
-            if ("Asc".equalsIgnoreCase(direction)) request.addOrderByAscending(field);
-            else if ("Desc".equalsIgnoreCase(direction)) request.addOrderByDescending(field);
-            else throw new TfpEndpointException("TFP_INVALID_REQUEST", "Unsupported facet order direction");
+            if ("Asc".equalsIgnoreCase(direction)) {
+                request.addOrderByAscending(field);
+                continue;
+            }
+            if ("Desc".equalsIgnoreCase(direction)) {
+                request.addOrderByDescending(field);
+                continue;
+            }
+            throw new TfpEndpointException("TFP_INVALID_REQUEST", "Unsupported facet order direction");
         }
         if (!root.path("groupByItems").isEmpty())
             throw new TfpEndpointException("TFP_INVALID_REQUEST", "Facet groupByItems are not supported");
@@ -469,9 +489,12 @@ public class TfpEndpointHandler {
             var entry = fields.next();
             if (forbidden.contains(entry.getKey())) throw new TfpEndpointException(
                     "TFP_POLICY_VIOLATION", "Client cannot provide server-owned field at " + path);
-            if (entry.getValue().isObject()) rejectPrivilegedInput(entry.getValue(), path + "." + entry.getKey(), query);
-            else if (entry.getValue().isArray()) for (JsonNode child : entry.getValue())
-                if (child.isObject()) rejectPrivilegedInput(child, path + "." + entry.getKey(), query);
+            if (entry.getValue().isObject()) {
+                rejectPrivilegedInput(entry.getValue(), path + "." + entry.getKey(), query);
+                continue;
+            }
+            if (entry.getValue().isArray()) for (JsonNode child : entry.getValue())
+            if (child.isObject()) rejectPrivilegedInput(child, path + "." + entry.getKey(), query);
         }
     }
 

@@ -16,14 +16,16 @@ final class SqliteGbkFunctions {
                 int type = value_type(0);
                 if (type == Codes.SQLITE_NULL) {
                     result();
-                } else if (type != Codes.SQLITE_TEXT) {
+                    return;
+                }
+                if (type != Codes.SQLITE_TEXT) {
                     error("GBK requires TEXT or NULL");
-                } else {
-                    try {
-                        result(SqliteGbkEncoding.encode(value_text(0)));
-                    } catch (IllegalArgumentException ignored) {
-                        error("GBK cannot encode text in the portable profile");
-                    }
+                    return;
+                }
+                try {
+                    result(SqliteGbkEncoding.encode(value_text(0)));
+                } catch (IllegalArgumentException ignored) {
+                    error("GBK cannot encode text in the portable profile");
                 }
             }
         }, 1, Function.FLAG_DETERMINISTIC);

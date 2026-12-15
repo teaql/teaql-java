@@ -153,9 +153,9 @@ public class DefaultUserContext implements UserContext, OptNullBasicTypeFromObje
         }
         if (value == null) {
             storage.remove(key);
-        } else {
-            storage.put(key, value);
+            return;
         }
+        storage.put(key, value);
     }
 
     @Override

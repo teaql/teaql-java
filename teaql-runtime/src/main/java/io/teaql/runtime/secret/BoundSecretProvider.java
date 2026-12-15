@@ -57,14 +57,17 @@ public final class BoundSecretProvider implements SecretProvider {
             throw new SecretFailure(SecretFailure.Code.EXPIRED);
         }
         byte[] bytes;
+        bytes = readSecret(binding);
+        return new SecretValue(bytes, binding.version(), binding.expiresAt());
+    }
+
+    private byte[] readSecret(Binding binding) {
         if (binding.variable() != null) {
             String value = environment.apply(binding.variable());
             if (value == null) throw new SecretFailure(SecretFailure.Code.MISSING);
-            bytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        } else {
-            bytes = readFile(root, rootFileKey, binding.file());
+            return value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         }
-        return new SecretValue(bytes, binding.version(), binding.expiresAt());
+        return readFile(root, rootFileKey, binding.file());
     }
 
     private static byte[] readFile(Path root, Object rootFileKey, Path relative) {
@@ -131,32 +134,32 @@ public final class BoundSecretProvider implements SecretProvider {
             if (fileRoot == null) {
                 this.root = null;
                 this.rootFileKey = null;
-            } else {
-                try {
-                    if (Files.isSymbolicLink(fileRoot) || !Files.isDirectory(fileRoot,
-                            LinkOption.NOFOLLOW_LINKS)) {
-                        throw new SecretFailure(SecretFailure.Code.DENIED);
-                    }
-                    Set<PosixFilePermission> rootMode = Files.getPosixFilePermissions(fileRoot,
-                            LinkOption.NOFOLLOW_LINKS);
-                    if (rootMode.contains(PosixFilePermission.GROUP_WRITE)
-                            || rootMode.contains(PosixFilePermission.OTHERS_WRITE)) {
-                        throw new SecretFailure(SecretFailure.Code.DENIED);
-                    }
-                    this.root = fileRoot.toRealPath(LinkOption.NOFOLLOW_LINKS);
-                    PosixFileAttributes resolved = Files.readAttributes(this.root,
-                            PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                    if (!resolved.isDirectory() || resolved.fileKey() == null
-                            || resolved.permissions().contains(PosixFilePermission.GROUP_WRITE)
-                            || resolved.permissions().contains(PosixFilePermission.OTHERS_WRITE)) {
-                        throw new SecretFailure(SecretFailure.Code.DENIED);
-                    }
-                    this.rootFileKey = resolved.fileKey();
-                } catch (IOException failure) {
-                    throw new SecretFailure(SecretFailure.Code.UNAVAILABLE);
-                } catch (UnsupportedOperationException failure) {
+                return;
+            }
+            try {
+                if (Files.isSymbolicLink(fileRoot) || !Files.isDirectory(fileRoot,
+                        LinkOption.NOFOLLOW_LINKS)) {
                     throw new SecretFailure(SecretFailure.Code.DENIED);
                 }
+                Set<PosixFilePermission> rootMode = Files.getPosixFilePermissions(fileRoot,
+                        LinkOption.NOFOLLOW_LINKS);
+                if (rootMode.contains(PosixFilePermission.GROUP_WRITE)
+                        || rootMode.contains(PosixFilePermission.OTHERS_WRITE)) {
+                    throw new SecretFailure(SecretFailure.Code.DENIED);
+                }
+                this.root = fileRoot.toRealPath(LinkOption.NOFOLLOW_LINKS);
+                PosixFileAttributes resolved = Files.readAttributes(this.root,
+                        PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (!resolved.isDirectory() || resolved.fileKey() == null
+                        || resolved.permissions().contains(PosixFilePermission.GROUP_WRITE)
+                        || resolved.permissions().contains(PosixFilePermission.OTHERS_WRITE)) {
+                    throw new SecretFailure(SecretFailure.Code.DENIED);
+                }
+                this.rootFileKey = resolved.fileKey();
+            } catch (IOException failure) {
+                throw new SecretFailure(SecretFailure.Code.UNAVAILABLE);
+            } catch (UnsupportedOperationException failure) {
+                throw new SecretFailure(SecretFailure.Code.DENIED);
             }
         }
 

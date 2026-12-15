@@ -112,19 +112,28 @@ public final class JdkHttpTool implements AgentHttpTool {
             byte[] bytes = new byte[0];
             String contentType = null;
             if (method == HttpRequestService.Method.POST) {
-                if (body instanceof Map<?, ?> values) {
-                    bytes = formEncode(values).getBytes(StandardCharsets.UTF_8);
-                    contentType = "application/x-www-form-urlencoded";
-                } else {
-                    bytes = (body == null ? "" : String.valueOf(body)).getBytes(StandardCharsets.UTF_8);
-                    contentType = "text/plain; charset=utf-8";
-                }
+                var encoded = encodeBody();
+                bytes = encoded.bytes();
+                contentType = encoded.contentType();
             }
             HttpRequestService.Call call = new HttpRequestService.Call(profile, method, path,
                     Map.of(), bytes, contentType, comment, kind, intent,
                     HttpRequestService.RetryMode.NONE);
             if (context == null) throw new HttpRequestFailure(HttpRequestFailure.Code.INVALID_INPUT);
             return context.httpRequests().execute(context, call).text();
+        }
+
+        private record EncodedBody(byte[] bytes, String contentType) {
+
+        }
+
+        private EncodedBody encodeBody() {
+            if (body instanceof Map<?, ?> values) {
+                return new EncodedBody(formEncode(values).getBytes(StandardCharsets.UTF_8),
+                        "application/x-www-form-urlencoded");
+            }
+            String text = body == null ? "" : String.valueOf(body);
+            return new EncodedBody(text.getBytes(StandardCharsets.UTF_8), "text/plain; charset=utf-8");
         }
     }
 

@@ -146,9 +146,11 @@ public interface Checker<T extends BaseEntity> {
         Long id = contextRootId(context, value, expectedType);
         if (id == null) {
             invalidTypeCheck(context, location, "Mutation requires a loaded context-bound root");
-        } else if (!root.id().equals(id)) {
-            throw new io.teaql.core.ContextRootException(
-                    io.teaql.core.ContextRootException.Reason.VALUE_MISMATCH, expectedType, root);
+            return;
+        }
+        if (!root.id().equals(id)) {
+        throw new io.teaql.core.ContextRootException(
+             io.teaql.core.ContextRootException.Reason.VALUE_MISMATCH, expectedType, root);
         }
     }
 

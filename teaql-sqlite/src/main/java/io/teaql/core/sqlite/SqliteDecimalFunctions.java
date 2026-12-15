@@ -81,8 +81,11 @@ final class SqliteDecimalFunctions {
 
             @Override
             protected void xFinal() throws SQLException {
-                if (total == null) result();
-                else result(total.toPlainString());
+                if (total == null) {
+                    result();
+                    return;
+                }
+                result(total.toPlainString());
             }
         }, 1);
     }

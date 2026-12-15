@@ -74,8 +74,10 @@ public class ObjectLocation {
         for (ObjectLocation current = this; current != null; current = current.getParent()) {
             if (current instanceof HashLocation hash) {
                 result.add(0, WireLocationSegment.property(hash.getMember()));
-            } else if (current instanceof ArrayLocation array) {
-                result.add(0, WireLocationSegment.index(array.getIndex()));
+                continue;
+            }
+            if (current instanceof ArrayLocation array) {
+            result.add(0, WireLocationSegment.index(array.getIndex()));
             }
         }
         return List.copyOf(result);
@@ -96,13 +98,18 @@ public class ObjectLocation {
                 String member = profile == null ? hash.getMember() : profile.render(hash.getMember());
                 if (pointer) {
                     result.append('/').append(escapePointer(member));
-                } else {
-                    if (!result.isEmpty()) result.append('.');
-                    result.append(member);
+                    continue;
                 }
-            } else if (location instanceof ArrayLocation array) {
-                if (pointer) result.append('/').append(array.getIndex());
-                else result.append('[').append(array.getIndex()).append(']');
+                if (!result.isEmpty()) result.append('.');
+                result.append(member);
+                continue;
+            }
+            if (location instanceof ArrayLocation array) {
+            if (pointer) {
+             result.append('/').append(array.getIndex());
+             continue;
+            }
+            result.append('[').append(array.getIndex()).append(']');
             }
         }
         return result.toString();

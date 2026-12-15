@@ -302,8 +302,10 @@ public class BaseEntity implements Entity {
                 setProperty(relationName, existing);
             }
             existing.add(value);
-        } else if (Entity.class.isAssignableFrom(type)) {
-            setProperty(relationName, value);
+            return;
+        }
+        if (Entity.class.isAssignableFrom(type)) {
+        setProperty(relationName, value);
         }
     }
 
@@ -393,12 +395,13 @@ public class BaseEntity implements Entity {
             before.forEach((field, old) -> {
                 __internalSet(field, old.value());
                 loadState = loadState.withLoaded(field, old.loaded());
-                if (old.change() == null) {
-                    if (!updatedProperties.isEmpty()) updatedProperties.remove(field);
-                } else mutableUpdatedProperties().put(field, old.change());
+                restorePropertyChange(field, old.change());
                 if (entityMutationLedger != null && key != null) {
-                    if (old.ledgerField()) entityMutationLedger.set(key, field, old.ledgerValue());
-                    else entityMutationLedger.clearField(key, field);
+                    if (old.ledgerField()) {
+                        entityMutationLedger.set(key, field, old.ledgerValue());
+                        return;
+                    }
+                    entityMutationLedger.clearField(key, field);
                 }
             });
             // Fix may have repaired the last caller edit as well. A saved
@@ -414,6 +417,14 @@ public class BaseEntity implements Entity {
                 $status = EntityStatus.PERSISTED;
             }
         };
+    }
+
+    private void restorePropertyChange(String field, PropertyChange change) {
+        if (change == null) {
+            if (!updatedProperties.isEmpty()) updatedProperties.remove(field);
+            return;
+        }
+        mutableUpdatedProperties().put(field, change);
     }
 
     @FrameworkInternal("Physical transaction rollback; native values are captured by runtime metadata")
@@ -721,9 +732,8 @@ public class BaseEntity implements Entity {
     private void validatePendingRecoveryIdentity(String propertyName, Object value) {
         if ($status != EntityStatus.UPDATED_RECOVER) return;
         Object baseline;
-        if (ID_PROPERTY.equals(propertyName)) baseline = id;
-        else if (VERSION_PROPERTY.equals(propertyName)) baseline = version;
-        else return;
+        if (!ID_PROPERTY.equals(propertyName) && !VERSION_PROPERTY.equals(propertyName)) return;
+        baseline = ID_PROPERTY.equals(propertyName) ? id : version;
         if (!ObjectUtil.equals(baseline, value)) {
             throw new TeaQLRuntimeException("Cannot change " + propertyName + " while entity recovery is pending");
         }
@@ -826,8 +836,7 @@ public class BaseEntity implements Entity {
         // An absent/unselected value is not; new objects must still stage writes.
         if (restored && !dynamicMutations.containsKey(mutation.code())) return;
         Map<String, DynamicFieldValue> next = new HashMap<>(dynamicFieldValues.toMap());
-        if (mutation.kind() == io.teaql.data.dynamic.DynamicFieldMutation.Kind.SET) next.put(mutation.code(), mutation.asLoadedValue());
-        else next.remove(mutation.code());
+        applyDynamicChange(mutation, next);
         DynamicFieldValues values = new DynamicFieldValues(dynamicFieldValues.metadata(), next);
         LoadState state = loadState.withDynamicSelection(values.selectedCodes());
         if (dynamicOriginalValues.isEmpty()) dynamicOriginalValues = new HashMap<>();
@@ -848,6 +857,16 @@ public class BaseEntity implements Entity {
         dynamicMutations.put(mutation.code(), mutation);
         set$status(nextStatus);
         if (id != null) getEntityMutationLedger().setDynamic(new EntityKey(typeName(), id), mutation);
+    }
+
+    private void applyDynamicChange(
+            io.teaql.data.dynamic.DynamicFieldMutation mutation,
+            Map<String, DynamicFieldValue> next) {
+        if (mutation.kind() == io.teaql.data.dynamic.DynamicFieldMutation.Kind.SET) {
+            next.put(mutation.code(), mutation.asLoadedValue());
+            return;
+        }
+        next.remove(mutation.code());
     }
 
     @FrameworkInternal("Graph mutation planning only")

@@ -39,16 +39,20 @@ public class GenericSQLRelation extends Relation implements SQLProperty {
         SQLData d = new SQLData();
         d.setColumnName(columnName);
         d.setTableName(tableName);
+        assignRelation(value, d);
+        return ListUtil.of(d);
+    }
+
+    private void assignRelation(Object value, SQLData d) {
         if (value == null) {
             d.setValue(null);
+            return;
         }
-        else if (value instanceof Entity) {
+        if (value instanceof Entity) {
             d.setValue(((Entity) value).getId());
+            return;
         }
-        else {
-            throw new TeaQLRuntimeException("Relation only support Entity class");
-        }
-        return ListUtil.of(d);
+        throw new TeaQLRuntimeException("Relation only support Entity class");
     }
 
     @Override

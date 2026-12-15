@@ -124,10 +124,10 @@ public final class ObjectStorage {
                         if (count < 0) {
                             if (consumed != content.metadata().size()) throw new IOException("Object storage: length mismatch");
                             finish(scope, "success");
-                        } else {
-                            consumed += count;
-                            if (consumed > content.metadata().size()) throw new IOException("Object storage: length mismatch");
+                            return count;
                         }
+                        consumed += count;
+                        if (consumed > content.metadata().size()) throw new IOException("Object storage: length mismatch");
                         return count;
                     } catch (IOException error) {
                         finish(scope, "IO");

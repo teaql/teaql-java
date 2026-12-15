@@ -38,17 +38,7 @@ public class SQLPropertyUtil {
         String defaultType = "VARCHAR(255)";
         if (property.getType() != null && property.getType().javaType() != null) {
             Class<?> jType = property.getType().javaType();
-            if (io.teaql.core.Entity.class.isAssignableFrom(jType) || jType == Long.class || jType == long.class) {
-                defaultType = "BIGINT";
-            } else if (jType == Integer.class || jType == int.class) {
-                defaultType = "INTEGER";
-            } else if (jType == Double.class || jType == double.class || jType == Float.class || jType == float.class) {
-                defaultType = "DOUBLE";
-            } else if (jType == java.util.Date.class || jType == java.time.LocalDateTime.class) {
-                defaultType = "TIMESTAMP";
-            } else if (jType == Boolean.class || jType == boolean.class) {
-                defaultType = "TINYINT";
-            }
+            defaultType = defaultColumnType(jType);
         }
         String columnType = property.getStr("sqlType", defaultType);
         if (columnType != null && columnType.contains("<max>")) {
@@ -63,6 +53,25 @@ public class SQLPropertyUtil {
             return ListUtil.of(sqlColumn);
         }
         throw new TeaQLRuntimeException("Cannot derive SQL metadata for property: " + property.getName() + " (class: " + property.getClass().getName() + ")");
+    }
+
+    private static String defaultColumnType(Class<?> jType) {
+        if (io.teaql.core.Entity.class.isAssignableFrom(jType) || jType == Long.class || jType == long.class) {
+            return "BIGINT";
+        }
+        if (jType == Integer.class || jType == int.class) {
+            return "INTEGER";
+        }
+        if (jType == Double.class || jType == double.class || jType == Float.class || jType == float.class) {
+            return "DOUBLE";
+        }
+        if (jType == java.util.Date.class || jType == java.time.LocalDateTime.class) {
+            return "TIMESTAMP";
+        }
+        if (jType == Boolean.class || jType == boolean.class) {
+        return "TINYINT";
+        }
+        return "VARCHAR(255)";
     }
 
     public static List<SQLData> toDBRaw(UserContext context, Entity entity, Object value, PropertyDescriptor property) {

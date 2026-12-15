@@ -126,29 +126,30 @@ public class JdbcBusinessIdGenerator implements BusinessIdGenerator, BusinessIdS
                             "Cannot verify Business ID insert for " + sequenceKey,
                             readFailure);
                 }
-            } else {
-                Object value = rows.get(0).get("current_value");
-                if (value == null) value = rows.get(0).get("CURRENT_VALUE");
-                if (!(value instanceof Number)) {
-                    throw new TeaQLRuntimeException(
-                            "Invalid legacy Business ID current_value for " + sequenceKey);
-                }
-                long current = ((Number) value).longValue();
-                if (current >= maximum) {
-                    throw new BusinessIdException(
-                            BusinessIdErrorCode.BUSINESS_ID_RANGE_EXHAUSTED,
-                            "Business ID range exhausted for " + sequenceKey);
-                }
-                int updated = database.executeUpdate(context,
-                        "UPDATE " + sequenceTable
-                                + " SET current_value = ?"
-                                + " WHERE sequence_key = ? AND current_value = ?",
-                        new Object[]{current + 1, sequenceKey, current});
-                if (updated == 1) return current + 1;
-                if (updated != 0) {
-                    throw new TeaQLRuntimeException(
-                            "Expected one updated Business ID row, got " + updated);
-                }
+                java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+                continue;
+            }
+            Object value = rows.get(0).get("current_value");
+            if (value == null) value = rows.get(0).get("CURRENT_VALUE");
+            if (!(value instanceof Number)) {
+                throw new TeaQLRuntimeException(
+                        "Invalid legacy Business ID current_value for " + sequenceKey);
+            }
+            long current = ((Number) value).longValue();
+            if (current >= maximum) {
+                throw new BusinessIdException(
+                        BusinessIdErrorCode.BUSINESS_ID_RANGE_EXHAUSTED,
+                        "Business ID range exhausted for " + sequenceKey);
+            }
+            int updated = database.executeUpdate(context,
+                    "UPDATE " + sequenceTable
+                            + " SET current_value = ?"
+                            + " WHERE sequence_key = ? AND current_value = ?",
+                    new Object[]{current + 1, sequenceKey, current});
+            if (updated == 1) return current + 1;
+            if (updated != 0) {
+                throw new TeaQLRuntimeException(
+                        "Expected one updated Business ID row, got " + updated);
             }
             java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
         }

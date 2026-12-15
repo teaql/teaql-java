@@ -21,8 +21,11 @@ final class QueryNavigation {
                 if (!(operand instanceof SearchCriteria condition))
                     throw new TeaQLRuntimeException("Roll-up navigation Boolean operands must be conditions");
                 var rewritten = clear(condition, relation, depth + 1);
-                if (rewritten != null) result.add(rewritten);
-                else if (!and) result.add(new IsNotNull(new PropertyReference(BaseEntity.ID_PROPERTY)));
+                if (rewritten != null) {
+                    result.add(rewritten);
+                    continue;
+                }
+                if (!and) result.add(new IsNotNull(new PropertyReference(BaseEntity.ID_PROPERTY)));
             }
             if (and && result.isEmpty()) return null;
             if (result.size() == 1) return result.get(0);

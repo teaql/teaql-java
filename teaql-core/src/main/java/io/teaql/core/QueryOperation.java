@@ -36,11 +36,18 @@ public record QueryOperation(Kind kind, String method, String alias, String rela
                 case '\b' -> out.append("\\b");
                 case '\f' -> out.append("\\f");
                 default -> {
-                    if (c < 32 || c == 127) out.append(String.format("\\u%04x", (int) c));
-                    else out.append(c);
+                    appendCharacter(c, out);
                 }
             }
         }
         return out.append('"').toString();
+    }
+
+    private static void appendCharacter(char c, StringBuilder out) {
+        if (c < 32 || c == 127) {
+            out.append(String.format("\\u%04x", (int) c));
+            return;
+        }
+        out.append(c);
     }
 }

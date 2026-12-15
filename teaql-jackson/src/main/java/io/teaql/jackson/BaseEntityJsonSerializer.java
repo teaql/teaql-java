@@ -28,15 +28,7 @@ public class BaseEntityJsonSerializer extends JsonSerializer<BaseEntity> {
             var state = value.__internalLoadState();
             var layout = state.layout();
             var binding = (ProtectedEntityJson.Binding) serializers.getAttribute(ProtectedEntityJson.Binding.class);
-            if (binding != null) {
-                try {
-                    binding.policy().writeIdentity(binding.context(), binding.modelType(value.getClass()), value, gen);
-                } catch (ObjectReferenceException error) {
-                    throw ProtectedEntityJson.mappingFailure(error);
-                }
-            } else {
-                writeNativeIdentity(value, gen, serializers, layout);
-            }
+            writeIdentity(binding, value, gen, serializers, layout);
             // A cycle retains the existing identity-only reference shape, without
             // recursively reserializing the same object's business fields.
             if (!added) {
@@ -77,6 +69,23 @@ public class BaseEntityJsonSerializer extends JsonSerializer<BaseEntity> {
             // Retain an empty, value-free guard in this serialization provider,
             // so list rows reuse it rather than allocating one set per entity.
         }
+    }
+
+    private void writeIdentity(
+            ProtectedEntityJson.Binding binding,
+            BaseEntity value,
+            JsonGenerator gen,
+            SerializerProvider serializers,
+            FieldLayout layout) throws IOException {
+        if (binding != null) {
+            try {
+                binding.policy().writeIdentity(binding.context(), binding.modelType(value.getClass()), value, gen);
+            } catch (ObjectReferenceException error) {
+                throw ProtectedEntityJson.mappingFailure(error);
+            }
+            return;
+        }
+        writeNativeIdentity(value, gen, serializers, layout);
     }
 
     private static void writeNativeIdentity(BaseEntity value, JsonGenerator gen, SerializerProvider serializers,

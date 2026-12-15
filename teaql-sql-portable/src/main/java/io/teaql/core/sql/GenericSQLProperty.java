@@ -49,13 +49,16 @@ public class GenericSQLProperty extends PropertyDescriptor implements SQLPropert
         SQLData d = new SQLData();
         d.setColumnName(columnName);
         d.setTableName(tableName);
+        assignValue(value, d);
+        return ListUtil.of(d);
+    }
+
+    private void assignValue(Object value, SQLData d) {
         if (value instanceof Entity) {
             d.setValue(((Entity) value).getId());
+            return;
         }
-        else {
-            d.setValue(value);
-        }
-        return ListUtil.of(d);
+        d.setValue(value);
     }
 
     @Override
@@ -67,11 +70,10 @@ public class GenericSQLProperty extends PropertyDescriptor implements SQLPropert
         if (Entity.class.isAssignableFrom(targetType)) {
             Entity o = createRefer(context, rs);
             entity.setProperty(getName(), o);
+            return;
         }
-        else {
-            Object value = getValue(rs);
-            entity.setProperty(getName(), Convert.convert(targetType, value));
-        }
+        Object value = getValue(rs);
+        entity.setProperty(getName(), Convert.convert(targetType, value));
     }
 
     protected Object getValue(ResultSet rs) {

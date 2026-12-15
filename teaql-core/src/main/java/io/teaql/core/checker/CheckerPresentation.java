@@ -58,14 +58,20 @@ public final class CheckerPresentation {
             boolean changed = false;
             for (var entry : other.entities.entrySet()) {
                 Entity previous = combined.putIfAbsent(entry.getKey(), entry.getValue());
-                if (previous == null) changed = true;
-                else if (!previous.labels.equals(entry.getValue().labels) || !previous.fields.equals(entry.getValue().fields))
-                    throw new IllegalArgumentException("Conflicting Checker presentation entity metadata");
+                if (previous == null) {
+                    changed = true;
+                    continue;
+                }
+                if (!previous.labels.equals(entry.getValue().labels) || !previous.fields.equals(entry.getValue().fields))
+                throw new IllegalArgumentException("Conflicting Checker presentation entity metadata");
             }
             for (var entry : other.currentObject.entrySet()) {
                 String previous = labels.putIfAbsent(entry.getKey(), entry.getValue());
-                if (previous == null) changed = true;
-                else if (!previous.equals(entry.getValue())) throw new IllegalArgumentException("Conflicting Checker current-object vocabulary");
+                if (previous == null) {
+                    changed = true;
+                    continue;
+                }
+                if (!previous.equals(entry.getValue())) throw new IllegalArgumentException("Conflicting Checker current-object vocabulary");
             }
             return changed ? new Model(revision + "+" + other.revision, combined, labels) : this;
         }
@@ -93,10 +99,19 @@ public final class CheckerPresentation {
         String name = null; Field descriptor = null; List<Integer> indices = new ArrayList<>();
         Deque<WireLocationSegment> segments = new ArrayDeque<>();
         for (ObjectLocation cursor = location; cursor != null; cursor = cursor.getParent()) {
-            if (cursor instanceof HashLocation hash) segments.addFirst(WireLocationSegment.property(hash.getMember()));
-            else if (cursor instanceof ArrayLocation array) segments.addFirst(WireLocationSegment.index(array.getIndex()));
-            else if (cursor.getClass() == ObjectLocation.class && cursor.getParent() == null) { /* root anchor, not a property */ }
-            else throw new IllegalArgumentException("Unsupported location segment");
+            if (cursor instanceof HashLocation hash) {
+                segments.addFirst(WireLocationSegment.property(hash.getMember()));
+                continue;
+            }
+            if (cursor instanceof ArrayLocation array) {
+                segments.addFirst(WireLocationSegment.index(array.getIndex()));
+                continue;
+            }
+            if (cursor.getClass() == ObjectLocation.class && cursor.getParent() == null) {
+                /* root anchor, not a property */
+                continue;
+            }
+            throw new IllegalArgumentException("Unsupported location segment");
         }
         for (WireLocationSegment segment : segments) {
             if ("property".equals(segment.kind())) {
@@ -104,11 +119,11 @@ public final class CheckerPresentation {
                 name = segment.name(); indices = new ArrayList<>();
                 descriptor = entity == null ? null : entity.fields.get(name);
                 entity = descriptor == null || descriptor.targetType() == null ? null : model.entities().get(descriptor.targetType());
-            } else {
-                if (segment.index() == null || segment.index() < 0) throw new IllegalArgumentException("Invalid location index");
-                indices.add(segment.index());
-                if (name == null || indices.size() > 1) unusual = true;
+                continue;
             }
+            if (segment.index() == null || segment.index() < 0) throw new IllegalArgumentException("Invalid location index");
+            indices.add(segment.index());
+            if (name == null || indices.size() > 1) unusual = true;
         }
         if (name != null || !indices.isEmpty()) steps.add(new Step(name, descriptor, indices));
         if (steps.isEmpty() || !steps.get(steps.size() - 1).indices().isEmpty()) unusual = true;
@@ -151,13 +166,16 @@ public final class CheckerPresentation {
         for (int i = 0; i < ownerCount; i++) {
             Step step = steps.get(i);
             String relation = step.identity() == null ? root : label(step, effective, warn);
-            if (step.indices().isEmpty()) owners.add(catalog.reference(effective, relation));
-            else for (int j = 0; j < step.indices().size(); j++) {
-                // Multiple selectors stay separate and visible rather than losing an index.
-                String itemLabel = j == 0 ? relation : currentLabel(effective, warn);
-                String classifier = step.field() == null ? defaultClassifier(effective)
-                        : step.field().classifiers().getOrDefault(effective, defaultClassifier(effective));
-                owners.add(catalog.item(effective, itemLabel, step.indices().get(j), sanitize(classifier)));
+            if (step.indices().isEmpty()) {
+                owners.add(catalog.reference(effective, relation));
+                continue;
+            }
+            for (int j = 0; j < step.indices().size(); j++) {
+            // Multiple selectors stay separate and visible rather than losing an index.
+            String itemLabel = j == 0 ? relation : currentLabel(effective, warn);
+            String classifier = step.field() == null ? defaultClassifier(effective)
+                   : step.field().classifiers().getOrDefault(effective, defaultClassifier(effective));
+            owners.add(catalog.item(effective, itemLabel, step.indices().get(j), sanitize(classifier)));
             }
         }
         args.put("object", owners.isEmpty() ? root : owners.get(0));

@@ -131,21 +131,15 @@ public final class JdkHttpRequestService implements HttpRequestService {
                             continue;
                         }
                         outcome = "upstream_status";
-                    } else {
-                        state.succeeded(probe);
-                        settled = true;
-                        outcome = "success";
+                        return new Response(response.statusCode(), response.body(), attempts);
                     }
+                    state.succeeded(probe);
+                    settled = true;
+                    outcome = "success";
                     return new Response(response.statusCode(), response.body(), attempts);
                 } catch (HttpRequestFailure failure) {
                     if (!settled) {
-                        if (!attemptStarted || failure.code() == HttpRequestFailure.Code.CANCELLED
-                                || failure.code() == HttpRequestFailure.Code.RESPONSE_TOO_LARGE
-                                || failure.code() == HttpRequestFailure.Code.INVALID_INPUT) {
-                            state.neutral(probe);
-                        } else {
-                            state.failed(probe);
-                        }
+                        recordFailure(attemptStarted, failure, state, probe);
                     }
                     if (!settled && attemptStarted && attempts < maxAttempts
                             && failure.code() != HttpRequestFailure.Code.CANCELLED
@@ -188,6 +182,16 @@ public final class JdkHttpRequestService implements HttpRequestService {
                     + " purpose=" + clean(call.intent()) + " attempts=" + count
                     + " outcome=" + safeOutcome + " elapsed_ms=" + elapsed);
         }
+    }
+
+    private void recordFailure(boolean attemptStarted, HttpRequestFailure failure, State state, boolean probe) {
+        if (!attemptStarted || failure.code() == HttpRequestFailure.Code.CANCELLED
+                || failure.code() == HttpRequestFailure.Code.RESPONSE_TOO_LARGE
+                || failure.code() == HttpRequestFailure.Code.INVALID_INPUT) {
+            state.neutral(probe);
+            return;
+        }
+        state.failed(probe);
     }
 
     private static String clean(String value) {

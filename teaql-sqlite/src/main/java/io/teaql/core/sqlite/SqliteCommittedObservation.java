@@ -39,13 +39,14 @@ public final class SqliteCommittedObservation {
         return transaction(()->{
             var rows=sql.queryForList("SELECT * FROM teaql_event_delivery_journal WHERE source_runtime_id=? AND target_id=? AND kind=? AND source_sequence=?",new Object[]{source,target,kind,sequence});
             long ordinal=1;
-            if(rows.isEmpty())sql.update("INSERT INTO teaql_event_delivery_journal VALUES(?,?,?,?,?,?,?,1,0,0,0,'STARTED','NONE','NONE')",new Object[]{source,target,kind,sequence,model,fingerprint(identity),payload});
-            else{
-                var row=rows.get(0);long prior=number(row.get("attempts"));
-                if(!model.equals(row.get("model_hash"))||!fingerprint(identity).equals(row.get("identity_fingerprint"))||!payload.equals(row.get("payload_fingerprint"))||"ACKNOWLEDGED".equals(row.get("last_outcome")))throw conflict();
-                ordinal=Math.addExact(prior,1);
-                if(sql.update("UPDATE teaql_event_delivery_journal SET attempts=?,last_outcome='STARTED',last_reason='NONE' WHERE source_runtime_id=? AND target_id=? AND kind=? AND source_sequence=? AND attempts=?",new Object[]{ordinal,source,target,kind,sequence,prior})!=1)throw conflict();
+            if (rows.isEmpty()) {
+                sql.update("INSERT INTO teaql_event_delivery_journal VALUES(?,?,?,?,?,?,?,1,0,0,0,'STARTED','NONE','NONE')",new Object[]{source,target,kind,sequence,model,fingerprint(identity),payload});
+                return new Attempt(kind,sequence,ordinal);
             }
+            var row=rows.get(0);long prior=number(row.get("attempts"));
+            if(!model.equals(row.get("model_hash"))||!fingerprint(identity).equals(row.get("identity_fingerprint"))||!payload.equals(row.get("payload_fingerprint"))||"ACKNOWLEDGED".equals(row.get("last_outcome")))throw conflict();
+            ordinal=Math.addExact(prior,1);
+            if(sql.update("UPDATE teaql_event_delivery_journal SET attempts=?,last_outcome='STARTED',last_reason='NONE' WHERE source_runtime_id=? AND target_id=? AND kind=? AND source_sequence=? AND attempts=?",new Object[]{ordinal,source,target,kind,sequence,prior})!=1)throw conflict();
             return new Attempt(kind,sequence,ordinal);
         });
     }

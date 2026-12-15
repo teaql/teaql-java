@@ -356,13 +356,13 @@ public abstract class BaseRequest<T extends Entity> implements SearchRequest<T> 
         }
         if (this.searchCriteria == null) {
             this.searchCriteria = searchCriteria;
+            return this;
         }
-        else if (this.searchCriteria instanceof AND) {
+        if (this.searchCriteria instanceof AND) {
             ((AND) this.searchCriteria).getExpressions().add(searchCriteria);
+            return this;
         }
-        else {
-            this.searchCriteria = SearchCriteria.and(this.searchCriteria, searchCriteria);
-        }
+        this.searchCriteria = SearchCriteria.and(this.searchCriteria, searchCriteria);
         return this;
     }
 
@@ -608,18 +608,18 @@ public abstract class BaseRequest<T extends Entity> implements SearchRequest<T> 
         if (operator.hasOneOperator()) {
             return new OneOperatorCriteria(operator, new PropertyReference(property));
         }
-        else if (operator.hasTwoOperator()) {
+        if (operator.hasTwoOperator()) {
             return new TwoOperatorCriteria(
                     operator, new PropertyReference(property), new Parameter(property, values, operator));
         }
-        else if (operator.isBetween()) {
-            if (ArrayUtil.length(values) != 2) {
-                throw new TeaQLRuntimeException("Between need special lower and upper values");
-            }
-            return new Between(
-                    new PropertyReference(property),
-                    new Parameter(property, values[0], operator),
-                    new Parameter(property, values[1], operator));
+        if (operator.isBetween()) {
+        if (ArrayUtil.length(values) != 2) {
+           throw new TeaQLRuntimeException("Between need special lower and upper values");
+        }
+        return new Between(
+               new PropertyReference(property),
+               new Parameter(property, values[0], operator),
+               new Parameter(property, values[1], operator));
         }
         return null;
     }
@@ -635,24 +635,20 @@ public abstract class BaseRequest<T extends Entity> implements SearchRequest<T> 
                 if (tooManyItem) {
                     return Operator.IN_LARGE;
                 }
-                else if (multiValue) {
+                if (multiValue) {
                     return Operator.IN;
                 }
-                else {
-                    return Operator.EQUAL;
-                }
+                return Operator.EQUAL;
             case NOT_IN_LARGE:
             case NOT_EQUAL:
             case NOT_IN:
                 if (tooManyItem) {
                     return Operator.NOT_IN_LARGE;
                 }
-                else if (multiValue) {
+                if (multiValue) {
                     return Operator.NOT_IN;
                 }
-                else {
-                    return Operator.NOT_EQUAL;
-                }
+                return Operator.NOT_EQUAL;
         }
         return pOperator;
     }
@@ -928,10 +924,9 @@ public abstract class BaseRequest<T extends Entity> implements SearchRequest<T> 
     public void addOrderBy(String property, boolean asc) {
         if (asc) {
             addOrderByAscending(property);
+            return;
         }
-        else {
-            addOrderByDescending(property);
-        }
+        addOrderByDescending(property);
     }
 
     public boolean isDateTimeField(String fieldName) {

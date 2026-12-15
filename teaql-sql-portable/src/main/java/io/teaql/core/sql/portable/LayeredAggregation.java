@@ -154,20 +154,21 @@ final class LayeredAggregation {
             int currentOwner=index;
             var expressions=measures.stream().filter(binding->binding.owner==currentOwner
                     && measureOperands.get(binding.label).directField()==null).toList();
-            if(expressions.isEmpty())ctes.add(q("__teaql_q" + index) + " AS (" + data + ")");
-            else {
-                String raw="__teaql_raw"+index;
-                ctes.add(q(raw)+" AS ("+data+")");
-                List<String> projected=new ArrayList<>(List.of("*"));
-                for(var binding:expressions) {
-                    var input=measureOperands.get(binding.label);
-                    String name="__teaql_measure_expr"+measures.indexOf(binding);
-                    while(fields.contains(name)||dimensionInputs.containsValue(name))name+="_";
-                    String scalar=layers.get(index).repository.statisticalOperandSql(context,input.expression(),input.type(),raw,parameters);
-                    projected.add(scalar+" AS "+q(name));dimensionInputs.put(binding.label,name);
-                }
-                ctes.add(q("__teaql_q"+index)+" AS (SELECT "+String.join(", ",projected)+" FROM "+q(raw)+")");
+            if (expressions.isEmpty()) {
+                ctes.add(q("__teaql_q" + index) + " AS (" + data + ")");
+                continue;
             }
+            String raw="__teaql_raw"+index;
+            ctes.add(q(raw)+" AS ("+data+")");
+            List<String> projected=new ArrayList<>(List.of("*"));
+            for(var binding:expressions) {
+                var input=measureOperands.get(binding.label);
+                String name="__teaql_measure_expr"+measures.indexOf(binding);
+                while(fields.contains(name)||dimensionInputs.containsValue(name))name+="_";
+                String scalar=layers.get(index).repository.statisticalOperandSql(context,input.expression(),input.type(),raw,parameters);
+                projected.add(scalar+" AS "+q(name));dimensionInputs.put(binding.label,name);
+            }
+            ctes.add(q("__teaql_q"+index)+" AS (SELECT "+String.join(", ",projected)+" FROM "+q(raw)+")");
         }
         List<String> selections = new ArrayList<>();
         for (var dimension : dimensions)

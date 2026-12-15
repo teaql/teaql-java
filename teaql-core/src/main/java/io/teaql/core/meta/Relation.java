@@ -40,12 +40,10 @@ public class Relation extends PropertyDescriptor {
         if (relationKeeper != getOwner()) {
             return additionalInfo;
         }
-        else {
-            EntityDescriptor owner = getReverseProperty().getOwner();
-            Map<String, String> parentAttributes = owner.getAdditionalInfo();
-            Map<String, String> ret = new HashMap<>(parentAttributes);
-            ret.putAll(additionalInfo);
-            return ret;
-        }
+        EntityDescriptor owner = getReverseProperty().getOwner();
+        Map<String, String> parentAttributes = owner.getAdditionalInfo();
+        Map<String, String> ret = new HashMap<>(parentAttributes);
+        ret.putAll(additionalInfo);
+        return ret;
     }
 }

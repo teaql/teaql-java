@@ -49,14 +49,18 @@ public class RedisRemoteCache<K, V> implements RemoteCache<K, V> {
         if (jedisPool == null) return;
         try (Jedis jedis = jedisPool.getResource()) {
             String json = objectMapper.writeValueAsString(value);
-            if (timeout > 0) {
-                jedis.psetex(buildKey(key), timeout, json);
-            } else {
-                jedis.set(buildKey(key), json);
-            }
+            putWithExpiry(timeout, jedis, key, json);
         } catch (Exception e) {
             throw new RuntimeException("Redis put failed", e);
         }
+    }
+
+    private void putWithExpiry(long timeout, Jedis jedis, K key, String json) {
+        if (timeout > 0) {
+            jedis.psetex(buildKey(key), timeout, json);
+            return;
+        }
+        jedis.set(buildKey(key), json);
     }
 
     @Override

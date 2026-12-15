@@ -77,28 +77,36 @@ public final class RuntimeLogger {
                 this.stream = endpoint;
                 this.path = null;
                 this.gate = new Object();
-            } else {
-                if (endpoint.startsWith("file:")) {
-                    URI uri = URI.create(endpoint);
-                    if (uri.getPath() == null || uri.getPath().isEmpty() || uri.getQuery() != null || uri.getFragment() != null
-                            || uri.getHost() != null && !uri.getHost().equals("localhost")) throw new IllegalArgumentException();
-                    endpoint = uri.getPath();
-                } else if (endpoint.contains("://")) throw new IllegalArgumentException();
-                Path base = options.workingDirectory() == null ? Path.of("").toAbsolutePath() : options.workingDirectory().toAbsolutePath();
-                Path destination = base.resolve(endpoint).normalize();
-                Files.createDirectories(destination.getParent());
-                destination = destination.getParent().toRealPath().resolve(destination.getFileName());
-                try { destination = destination.toRealPath(); }
-                catch (NoSuchFileException absentOrRotated) { /* Reopened under ownership below. */ }
-                this.path = destination;
-                this.stream = null;
-                this.gate = GATES.computeIfAbsent(destination, ignored -> new Object());
+                emit(record("INFO", "runtime.start", "TeaQL runtime started", Map.of()));
+                return;
             }
+            endpoint = localEndpoint(endpoint);
+            Path base = options.workingDirectory() == null ? Path.of("").toAbsolutePath() : options.workingDirectory().toAbsolutePath();
+            Path destination = base.resolve(endpoint).normalize();
+            Files.createDirectories(destination.getParent());
+            destination = destination.getParent().toRealPath().resolve(destination.getFileName());
+            try { destination = destination.toRealPath(); }
+            catch (NoSuchFileException absentOrRotated) { /* Reopened under ownership below. */ }
+            this.path = destination;
+            this.stream = null;
+            this.gate = GATES.computeIfAbsent(destination, ignored -> new Object());
             emit(record("INFO", "runtime.start", "TeaQL runtime started", Map.of()));
         } catch (IOException | RuntimeException unavailable) {
             failure(validatedName, "log_destination_unavailable");
             throw new IllegalStateException("Runtime logging initialization failed");
         }
+    }
+
+    private static String localEndpoint(String endpoint) {
+        if (endpoint.startsWith("file:")) {
+            URI uri = URI.create(endpoint);
+            if (uri.getPath() == null || uri.getPath().isEmpty() || uri.getQuery() != null || uri.getFragment() != null
+                    || uri.getHost() != null && !uri.getHost().equals("localhost")) throw new IllegalArgumentException();
+            endpoint = uri.getPath();
+            return endpoint;
+        }
+        if (endpoint.contains("://")) throw new IllegalArgumentException();
+        return endpoint;
     }
 
     private static Map<String, String> loggingEnvironment() {
@@ -233,10 +241,13 @@ public final class RuntimeLogger {
                         for (var archive : archives.entrySet()) {
                             int number = archive.getKey();
                             if (number > maxFiles) continue;
-                            if (number == maxFiles) Files.delete(archive.getValue());
-                            else Files.move(archive.getValue(), Path.of(path + "." + (number + 1)));
+                            if (number == maxFiles) {
+                                Files.delete(archive.getValue());
+                                continue;
+                            }
+                            Files.move(archive.getValue(), Path.of(path + "." + (number + 1)));
                         }
-                        if (maxFiles == 0) Files.delete(path); else Files.move(path, Path.of(path + ".1"));
+                        archiveCurrentLog();
                     }
                 }
                 // Always reopen the active pathname after another writer rotates.
@@ -248,14 +259,27 @@ public final class RuntimeLogger {
         }
     }
 
+    private void archiveCurrentLog() throws IOException {
+        if (maxFiles == 0) {
+            Files.delete(path);
+            return;
+        }
+        Files.move(path, Path.of(path + ".1"));
+    }
+
     private static String humanText(String value, boolean escapeBackslash) {
         StringBuilder output = new StringBuilder();
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
-            if (escapeBackslash && c == '\\') output.append("\\\\");
-            else if (Character.isISOControl(c) || c == '\u2028' || c == '\u2029')
+            if (escapeBackslash && c == '\\') {
+                output.append("\\\\");
+                continue;
+            }
+            if (Character.isISOControl(c) || c == '\u2028' || c == '\u2029') {
                 output.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
-            else output.append(c);
+                continue;
+            }
+            output.append(c);
         }
         return output.toString();
     }
@@ -276,8 +300,10 @@ public final class RuntimeLogger {
             if (key.equals("sql") && value.isTextual()) {
                 output.append("  sql:\n");
                 for (String line : value.asText().split("\n", -1)) output.append("    ").append(humanText(line, true)).append('\n');
-            } else output.append("  ").append(humanText(key, true)).append('=')
-                    .append(humanText(value.toString(), false)).append('\n');
+                continue;
+            }
+            output.append("  ").append(humanText(key, true)).append('=')
+             .append(humanText(value.toString(), false)).append('\n');
         }
         return output.toString();
     }

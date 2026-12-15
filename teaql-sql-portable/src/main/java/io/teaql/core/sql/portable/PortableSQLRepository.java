@@ -767,8 +767,8 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
             synchronized (lock.monitor) {
                 try {
                     retained = store.get(key).orElse(null);
-                    if (retained != null) hit = true;
-                    else {
+                    hit = retained != null;
+                    if (!hit) {
                         PositionalSQL positional = idStatement;
                         List<Map<String, Object>> rows = database.query(context, positional.sql, positional.args, positional.logBindings);
                         if (rows.size() > options.maxIds()) {
@@ -890,35 +890,12 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
         ContinuousPageExecution pageExecution;
         SearchRequest<T> executedRequest;
         PositionalSQL psql;
-        if (plan != null && plan.parameterCount() == shape.arguments().length) {
-            psql = new PositionalSQL(plan.sql(), shape.arguments(), plan.logBindings());
-            pageExecution = fallback(userContext, request, null, "DISABLED");
-            executedRequest = request;
-        }
-        else {
-            Map<String, Object> params = new io.teaql.core.sql.SqlParameters();
-            String sql = buildDataSQL(userContext, requestedPage, params);
-            if (ObjectUtil.isEmpty(sql)) {
-                return new SmartList<>();
-            }
-            pageExecution = idSetExecution.optimized()
-                    ? fallback(userContext, requestedPage, null, "DISABLED")
-                    : prepareContinuousPage(userContext, requestedPage, sql, params);
-            executedRequest = pageExecution.request();
-            if (pageExecution.request() != requestedPage) {
-                params = new io.teaql.core.sql.SqlParameters();
-                sql = buildDataSQL(userContext, executedRequest, params);
-            }
-            psql = toPositional(sql, params);
-            if (shape != null && psql.args.length == shape.arguments().length) {
-                CompiledQueryPlan candidate = new CompiledQueryPlan(
-                        psql.sql,
-                        psql.args.length,
-                        psql.logBindings,
-                        compileRowMapper(executedRequest));
-                plan = cacheCompiledQueryPlan(shape.key(), candidate);
-            }
-        }
+        var pageQuery = preparePageQuery(userContext, request, requestedPage, idSetExecution, shape, plan);
+        if (pageQuery == null) return new SmartList<>();
+        plan = pageQuery.plan();
+        pageExecution = pageQuery.execution();
+        executedRequest = pageQuery.request();
+        psql = pageQuery.statement();
         // Attach only after inserting the reusable plan: no original values enter the plan cache.
         psql = withQueryIntent(psql, intent, request);
         SmartList<T> smartList;
@@ -927,31 +904,10 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
                 mapperExtension instanceof io.teaql.core.CompiledRowMapper<?> explicitMapper
                         ? explicitMapper
                         : plan == null ? compileRowMapper(executedRequest) : plan.rowMapper();
-        if (selectedMapper != null && database.supportsCompiledRowMapping()) {
-            io.teaql.core.CompiledRowMapper<?> rawMapper = selectedMapper;
-            @SuppressWarnings("unchecked")
-            io.teaql.core.CompiledRowMapper<T> mapper =
-                    (io.teaql.core.CompiledRowMapper<T>) rawMapper;
-            List<T> entities = database.query(userContext, psql.sql, psql.args, mapper, psql.logBindings);
-            if (entities.isEmpty() && ObjectUtil.isEmpty(request.getFacetRequests())) {
-                registerContinuousPage(userContext, request, pageExecution, List.of());
-                return attachExactIdSetCount(userContext, request, idSetExecution, SmartList.empty(request.returnType()));
-            }
-            smartList = SmartList.takeOwnership(entities);
-        }
-        else {
-            List<Map<String, Object>> rows = database.query(userContext, psql.sql, psql.args, psql.logBindings);
-            if (rows.isEmpty() && ObjectUtil.isEmpty(request.getFacetRequests())) {
-                registerContinuousPage(userContext, request, pageExecution, List.of());
-                return attachExactIdSetCount(userContext, request, idSetExecution, SmartList.empty(request.returnType()));
-            }
-            smartList = new SmartList<>(rows.size());
-            MapProjection[] projections = new MapProjection[16];
-            SimpleNamedExpression[] dynamicProperties = executedRequest.getSimpleDynamicProperties().toArray(SimpleNamedExpression[]::new);
-            for (Map<String, Object> row : rows) {
-                MapProjection projection = resolveMapProjection(executedRequest.returnType(), row, projections);
-                smartList.add(mapRowToEntity(userContext, executedRequest, row, projection, dynamicProperties));
-            }
+        smartList = loadPageRows(selectedMapper, userContext, psql, request, executedRequest);
+        if (smartList == null) {
+            registerContinuousPage(userContext, request, pageExecution, List.of());
+            return attachExactIdSetCount(userContext, request, idSetExecution, SmartList.empty(request.returnType()));
         }
         if (request.getDynamicPropertyMetadata() != null) {
             Map<io.teaql.core.LoadState, io.teaql.core.LoadState> states = new HashMap<>();
@@ -1085,6 +1041,75 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
         return smartList;
     }
 
+    private record PageQuery<T extends Entity>(CompiledQueryPlan plan, ContinuousPageExecution execution,
+                                               SearchRequest<T> request, PositionalSQL statement) {}
+
+    private PageQuery<T> preparePageQuery(UserContext userContext, SearchRequest<T> request,
+                                          SearchRequest<T> requestedPage, IdSetExecution<T> idSetExecution,
+                                          QueryShape shape, CompiledQueryPlan plan) {
+        ContinuousPageExecution pageExecution;
+        SearchRequest<T> executedRequest;
+        PositionalSQL psql;
+        if (plan != null && plan.parameterCount() == shape.arguments().length) {
+            psql = new PositionalSQL(plan.sql(), shape.arguments(), plan.logBindings());
+            pageExecution = fallback(userContext, request, null, "DISABLED");
+            executedRequest = request;
+            return new PageQuery<>(plan, pageExecution, executedRequest, psql);
+        }
+        Map<String, Object> params = new io.teaql.core.sql.SqlParameters();
+        String sql = buildDataSQL(userContext, requestedPage, params);
+        if (ObjectUtil.isEmpty(sql)) {
+            return null;
+        }
+        pageExecution = idSetExecution.optimized()
+                ? fallback(userContext, requestedPage, null, "DISABLED")
+                : prepareContinuousPage(userContext, requestedPage, sql, params);
+        executedRequest = pageExecution.request();
+        if (pageExecution.request() != requestedPage) {
+            params = new io.teaql.core.sql.SqlParameters();
+            sql = buildDataSQL(userContext, executedRequest, params);
+        }
+        psql = toPositional(sql, params);
+        if (shape != null && psql.args.length == shape.arguments().length) {
+            CompiledQueryPlan candidate = new CompiledQueryPlan(
+                    psql.sql,
+                    psql.args.length,
+                    psql.logBindings,
+                    compileRowMapper(executedRequest));
+            plan = cacheCompiledQueryPlan(shape.key(), candidate);
+        }
+        return new PageQuery<>(plan, pageExecution, executedRequest, psql);
+    }
+
+    private SmartList<T> loadPageRows(io.teaql.core.CompiledRowMapper<?> selectedMapper, UserContext userContext,
+                                      PositionalSQL psql, SearchRequest<T> request, SearchRequest<T> executedRequest) {
+        SmartList<T> smartList;
+        if (selectedMapper != null && database.supportsCompiledRowMapping()) {
+            io.teaql.core.CompiledRowMapper<?> rawMapper = selectedMapper;
+            @SuppressWarnings("unchecked")
+            io.teaql.core.CompiledRowMapper<T> mapper =
+                    (io.teaql.core.CompiledRowMapper<T>) rawMapper;
+            List<T> entities = database.query(userContext, psql.sql, psql.args, mapper, psql.logBindings);
+            if (entities.isEmpty() && ObjectUtil.isEmpty(request.getFacetRequests())) {
+                return null;
+            }
+            smartList = SmartList.takeOwnership(entities);
+            return smartList;
+        }
+        List<Map<String, Object>> rows = database.query(userContext, psql.sql, psql.args, psql.logBindings);
+        if (rows.isEmpty() && ObjectUtil.isEmpty(request.getFacetRequests())) {
+            return null;
+        }
+        smartList = new SmartList<>(rows.size());
+        MapProjection[] projections = new MapProjection[16];
+        SimpleNamedExpression[] dynamicProperties = executedRequest.getSimpleDynamicProperties().toArray(SimpleNamedExpression[]::new);
+        for (Map<String, Object> row : rows) {
+            MapProjection projection = resolveMapProjection(executedRequest.returnType(), row, projections);
+            smartList.add(mapRowToEntity(userContext, executedRequest, row, projection, dynamicProperties));
+        }
+        return smartList;
+    }
+
     private CompiledQueryPlan cacheCompiledQueryPlan(String key, CompiledQueryPlan candidate) {
         // Misses compile outside the lock; only admission/eviction is atomic.
         // ConcurrentHashMap keeps the much more common hit path lock-free.
@@ -1104,25 +1129,8 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
                 || ObjectUtil.isNotEmpty(request.getSimpleDynamicProperties())) return null;
 
         List<SimpleNamedExpression> projections = request.getProjections();
-        List<PropertyDescriptor> selected = new ArrayList<>();
-        if (ObjectUtil.isEmpty(projections)) {
-            for (PropertyDescriptor property : allProperties) {
-                if (shouldHandle(property)) selected.add(property);
-            }
-        }
-        else {
-            for (SimpleNamedExpression projection : projections) {
-                PropertyDescriptor property = null;
-                for (PropertyDescriptor candidate : allProperties) {
-                    if (candidate.getName().equals(projection.name())) {
-                        property = candidate;
-                        break;
-                    }
-                }
-                if (property == null || !shouldHandle(property)) return null;
-                selected.add(property);
-            }
-        }
+        List<PropertyDescriptor> selected = selectedProperties(projections);
+        if (selected == null) return null;
 
         EntityDescriptor resultDescriptor = resolveDescriptor(request.returnType());
         List<ColumnBinding> bindings = new ArrayList<>(selected.size());
@@ -1153,23 +1161,7 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
             for (ColumnBinding binding : columns) {
                 PropertyDescriptor property = binding.property();
                 Object value;
-                if (binding.relationDescriptor() == null) {
-                    Class<?> javaType = property.getType().javaType();
-                    value = row.get(binding.index(), javaType);
-                    if (javaType == java.time.LocalDateTime.class && value != null) {
-                        value = convertColumnValue(property, value);
-                    }
-                }
-                else {
-                    Long id = row.get(binding.index(), Long.class);
-                    if (id == null) value = null;
-                    else {
-                        BaseEntity reference = (BaseEntity) binding.relationDescriptor().createEntity();
-                        reference.__internalSet(BaseEntity.ID_PROPERTY, id);
-                        reference.set$status(io.teaql.core.EntityStatus.REFER);
-                        value = reference;
-                    }
-                }
+                value = columnValue(binding, property, row);
                 base.__internalHydrate(
                         property.getName(), value, binding.loadedPropertyIndex());
             }
@@ -1177,6 +1169,50 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
             base.clearUpdatedProperties();
             return entity;
         };
+    }
+
+    private List<PropertyDescriptor> selectedProperties(List<SimpleNamedExpression> projections) {
+        List<PropertyDescriptor> selected = new ArrayList<>();
+        if (ObjectUtil.isEmpty(projections)) {
+            for (PropertyDescriptor property : allProperties) {
+                if (shouldHandle(property)) selected.add(property);
+            }
+            return selected;
+        }
+        for (SimpleNamedExpression projection : projections) {
+            PropertyDescriptor property = null;
+            for (PropertyDescriptor candidate : allProperties) {
+                if (candidate.getName().equals(projection.name())) {
+                    property = candidate;
+                    break;
+                }
+            }
+            if (property == null || !shouldHandle(property)) return null;
+            selected.add(property);
+        }
+        return selected;
+    }
+
+    private Object columnValue(ColumnBinding binding, PropertyDescriptor property, io.teaql.core.DataRow row) {
+        Object value;
+        if (binding.relationDescriptor() == null) {
+            Class<?> javaType = property.getType().javaType();
+            value = row.get(binding.index(), javaType);
+            if (javaType == java.time.LocalDateTime.class && value != null) {
+                value = convertColumnValue(property, value);
+            }
+            return value;
+        }
+        Long id = row.get(binding.index(), Long.class);
+        if (id == null) {
+            value = null;
+            return value;
+        }
+        BaseEntity reference = (BaseEntity) binding.relationDescriptor().createEntity();
+        reference.__internalSet(BaseEntity.ID_PROPERTY, id);
+        reference.set$status(io.teaql.core.EntityStatus.REFER);
+        value = reference;
+        return value;
     }
 
     private QueryShape simpleQueryShape(UserContext context, SearchRequest<T> request) {
@@ -1213,19 +1249,22 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
             key.append(':').append(order.getDirection()).append(';');
         }
         Slice slice = request.getSlice();
-        if (slice == null) {
-            key.append("|L:none");
-        }
-        else {
-            key.append("|L:param:O:").append(slice.getOffset() == 0 ? "zero" : "param");
-            arguments.add(slice.getSize());
-            if (slice.getOffset() != 0) arguments.add(slice.getOffset());
-        }
+        appendPageKey(slice, key, arguments);
         key.append("|M:").append(context.getBool(io.teaql.core.sql.SqlAstCompiler.MULTI_TABLE, false))
                 .append(':').append(context.getBool(MULTI_TABLE, false))
                 .append("|I:").append(context.getBool(
                         io.teaql.core.sql.SqlAstCompiler.IGNORE_SUBTYPES, false));
         return new QueryShape(key.toString(), arguments.toArray());
+    }
+
+    private void appendPageKey(Slice slice, StringBuilder key, List<Object> arguments) {
+        if (slice == null) {
+            key.append("|L:none");
+            return;
+        }
+        key.append("|L:param:O:").append(slice.getOffset() == 0 ? "zero" : "param");
+        arguments.add(slice.getSize());
+        if (slice.getOffset() != 0) arguments.add(slice.getOffset());
     }
 
     private boolean appendExpressionShape(
@@ -1260,12 +1299,14 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
             if (expanded == null) {
                 key.append("?:1");
                 arguments.add(value);
+                return true;
             }
-            else {
-                key.append("?:").append(expanded.size());
-                if (expanded.isEmpty()) arguments.add(null);
-                else arguments.addAll(expanded);
+            key.append("?:").append(expanded.size());
+            if (expanded.isEmpty()) {
+                arguments.add(null);
+                return true;
             }
+            arguments.addAll(expanded);
             return true;
         }
         if (expression instanceof FunctionApply function) {
@@ -1371,15 +1412,17 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
             if (!(property instanceof Relation)) {
                 entity.setProperty(property.getName(), value == null
                         ? null : convertColumnValue(property, value));
-            } else if (value == null) {
-                entity.setProperty(property.getName(), null);
-            } else {
-                Entity ref = createEntity((Class<? extends Entity>) property.getType().javaType());
-                ((BaseEntity) ref).__internalSet(
-                        "id", io.teaql.core.utils.Convert.convert(Long.class, value));
-                ((BaseEntity) ref).set$status(io.teaql.core.EntityStatus.REFER);
-                entity.setProperty(property.getName(), ref);
+                continue;
             }
+            if (value == null) {
+                entity.setProperty(property.getName(), null);
+                continue;
+            }
+            Entity ref = createEntity((Class<? extends Entity>) property.getType().javaType());
+            ((BaseEntity) ref).__internalSet(
+                    "id", io.teaql.core.utils.Convert.convert(Long.class, value));
+            ((BaseEntity) ref).set$status(io.teaql.core.EntityStatus.REFER);
+            entity.setProperty(property.getName(), ref);
         }
         if (entity instanceof BaseEntity baseEntity) {
             baseEntity.set$status(resolvePersistedStatus(entity.getVersion()));
@@ -1487,24 +1530,26 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
                         value == null
                                 ? null
                                 : convertColumnValue(property, value));
-            } else if (property instanceof Relation) {
-                Object value = row.get(columnKey);
-                if (value == null) {
-                    entity.setProperty(property.getName(), null);
-                    continue;
-                }
-                try {
-                    Entity ref = createEntity((Class<? extends Entity>) property.getType().javaType());
-                    ((BaseEntity) ref).__internalSet("id", io.teaql.core.utils.Convert.convert(Long.class, value));
-                    if (ref instanceof BaseEntity) {
-                        ((BaseEntity) ref).set$status(io.teaql.core.EntityStatus.REFER);
-                    }
-                    entity.setProperty(property.getName(), ref);
-                } catch (Exception e) {
-                    throw new TeaQLRuntimeException(
-                            "Failed to hydrate selected relation "
-                                    + entityDescriptor.getType() + "." + property.getName(), e);
-                }
+                continue;
+            }
+            if (property instanceof Relation) {
+            Object value = row.get(columnKey);
+            if (value == null) {
+             entity.setProperty(property.getName(), null);
+             continue;
+            }
+            try {
+             Entity ref = createEntity((Class<? extends Entity>) property.getType().javaType());
+             ((BaseEntity) ref).__internalSet("id", io.teaql.core.utils.Convert.convert(Long.class, value));
+             if (ref instanceof BaseEntity) {
+                 ((BaseEntity) ref).set$status(io.teaql.core.EntityStatus.REFER);
+             }
+             entity.setProperty(property.getName(), ref);
+            } catch (Exception e) {
+             throw new TeaQLRuntimeException(
+                     "Failed to hydrate selected relation "
+                             + entityDescriptor.getType() + "." + property.getName(), e);
+            }
             }
         }
         // Subtype
@@ -1721,18 +1766,8 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
                     String sql;
                     boolean optimistic = table.equals(versionTableName);
                     boolean primary = primaryTableNames.contains(table);
-                    if (optimistic) {
-                        versionUpdated = true;
-                        columns.add("version");
-                        bindings.add("version"); bindings.add("id"); bindings.add("version");
-                        values.add(io.teaql.core.MutationVersions.next(operation, entity.getVersion())); values.add(entity.getId()); values.add(entity.getVersion());
-                        sql = compiler.buildUpdateVersionSQL(this, table, columns, null);
-                    } else if (primary) {
-                        bindings.add("id"); values.add(entity.getId());
-                        sql = compiler.buildUpdatePrimarySQL(this, table, columns, null);
-                    } else {
-                        sql = dialect.buildSubsidiaryInsertSql(table, columns);
-                    }
+                    if (optimistic) versionUpdated = true;
+                    sql = prepareWriteSql(optimistic, columns, bindings, values, operation, entity, compiler, table, primary);
                     var shape = new PreparedWriteShape(table, sql, bindings, optimistic, optimistic || primary);
                     rows.computeIfAbsent(shape, ignored -> new ArrayList<>()).add(
                             new PreparedWriteRow(values.toArray(), traces.get(index)));
@@ -1747,6 +1782,29 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
             }
         }
         executePreparedWrites(context, rows, intent);
+    }
+
+    private String prepareWriteSql(
+            boolean optimistic,
+            List<String> columns,
+            List<String> bindings,
+            List<Object> values,
+            io.teaql.core.MutationOperationKind operation,
+            T entity,
+            io.teaql.core.sql.SqlAstCompiler compiler,
+            String table,
+            boolean primary) {
+        if (optimistic) {
+            columns.add("version");
+            bindings.add("version"); bindings.add("id"); bindings.add("version");
+            values.add(io.teaql.core.MutationVersions.next(operation, entity.getVersion())); values.add(entity.getId()); values.add(entity.getVersion());
+            return compiler.buildUpdateVersionSQL(this, table, columns, null);
+        }
+        if (primary) {
+            bindings.add("id"); values.add(entity.getId());
+            return compiler.buildUpdatePrimarySQL(this, table, columns, null);
+        }
+        return dialect.buildSubsidiaryInsertSql(table, columns);
     }
 
     void deleteBatchInternal(UserContext context, List<T> entities, io.teaql.core.SqlIntentRedactions intent,
@@ -2119,9 +2177,9 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
             String dbColumnName = column.getColumnName().toLowerCase();
             if (!fields.containsKey(dbColumnName)) {
                 addColumn(context, column);
-            } else {
-                ensureCompatibleColumn(table, column, fields.get(dbColumnName));
+                continue;
             }
+            ensureCompatibleColumn(table, column, fields.get(dbColumnName));
         }
     }
 
@@ -2303,8 +2361,11 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
                 .map(column -> {
                     String dbColumn = dialect.escapeIdentifier(column.getColumnName()) + " "
                             + dialect.columnTypeAndConstraintsSql(column);
-                    if (column.isIdColumn()) dbColumn += " NOT NULL PRIMARY KEY";
-                    else if (column.isRequired()) dbColumn += " NOT NULL";
+                    if (column.isIdColumn()) {
+                        dbColumn += " NOT NULL PRIMARY KEY";
+                        return dbColumn;
+                    }
+                    if (column.isRequired()) dbColumn += " NOT NULL";
                     return dbColumn;
                 })
                 .collect(Collectors.joining(",\n")));
@@ -2491,8 +2552,11 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
         PropertyDescriptor property = findProperty(propertyName);
         List<SQLColumn> sqlColumns = getSqlColumns(property);
         for (SQLColumn sqlColumn : sqlColumns) {
-            if (property.isId()) sqlColumn.setTableName(tableAlias(idTable));
-            else sqlColumn.setTableName(tableAlias(sqlColumn.getTableName()));
+            if (property.isId()) {
+                sqlColumn.setTableName(tableAlias(idTable));
+                continue;
+            }
+            sqlColumn.setTableName(tableAlias(sqlColumn.getTableName()));
         }
         return sqlColumns;
     }
@@ -2549,19 +2613,21 @@ public class PortableSQLRepository<T extends Entity> implements SqlCompilerDeleg
         io.teaql.core.sql.SqlParameters.bind(parameters, limitKey, slice.getSize(), io.teaql.core.SqlParameterLogPolicy.PLAIN);
         
         String offsetPlaceholder;
-        if (slice.getOffset() == 0) {
-            // Zero is a runtime-controlled pagination constant, not caller SQL.
-            offsetPlaceholder = "0";
-        }
-        else {
-            String offsetKey = "offset0";
-            while (parameters.containsKey(offsetKey)) offsetKey += "_1";
-            io.teaql.core.sql.SqlParameters.bind(parameters, offsetKey, slice.getOffset(), io.teaql.core.SqlParameterLogPolicy.PLAIN);
-            offsetPlaceholder = ":" + offsetKey;
-        }
+        offsetPlaceholder = offsetPlaceholder(slice, parameters);
         
         return dialect.prepareParameterizedLimit(
                 ":" + limitKey, offsetPlaceholder, !request.getOrderBy().isEmpty());
+    }
+
+    private String offsetPlaceholder(Slice slice, Map<String, Object> parameters) {
+        if (slice.getOffset() == 0) {
+            // Zero is a runtime-controlled pagination constant, not caller SQL.
+            return "0";
+        }
+        String offsetKey = "offset0";
+        while (parameters.containsKey(offsetKey)) offsetKey += "_1";
+        io.teaql.core.sql.SqlParameters.bind(parameters, offsetKey, slice.getOffset(), io.teaql.core.SqlParameterLogPolicy.PLAIN);
+        return ":" + offsetKey;
     }
 
     public String getTypeSQL(UserContext userContext) {

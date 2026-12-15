@@ -51,8 +51,7 @@ final class OwnedHttpComponents implements ComponentLoader {
                         if (status >= 200 && status < 300 && responses != null) {
                             boolean valid;
                             try {
-                                if (status != 200) { responses.invalid(signal); valid = false; }
-                                else valid = responses.receive(signal, actual.getResponseBody());
+                                valid = acceptResponse(status, actual);
                             }
                             catch (Throwable ignored) { responses.invalid(signal); valid = false; }
                             if (!valid) { error.accept(new SafeTransportFailure()); return; }
@@ -65,6 +64,14 @@ final class OwnedHttpComponents implements ComponentLoader {
                         });
                     }, safeError);
                 } catch (Throwable ignored) { safeError.accept(null); }
+            }
+
+            private boolean acceptResponse(int status, HttpResponse actual) {
+                if (status != 200) {
+                    responses.invalid(signal);
+                    return false;
+                }
+                return responses.receive(signal, actual.getResponseBody());
             }
 
             @Override public CompletableResultCode shutdown() {

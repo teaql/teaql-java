@@ -103,15 +103,7 @@ public class DynamicSearchHelper {
                         fieldPath);
         Object existing = request.getExtensions().get(WARNINGS_EXTENSION);
         List<DynamicSearchWarning> warnings;
-        if (existing instanceof List<?>) {
-            @SuppressWarnings("unchecked")
-            List<DynamicSearchWarning> typed = (List<DynamicSearchWarning>) existing;
-            warnings = typed;
-        }
-        else {
-            warnings = new ArrayList<>();
-            request.putExtension(WARNINGS_EXTENSION, warnings);
-        }
+        warnings = warningList(existing, request);
         warnings.add(warning);
         LOGGER.log(
                 Level.WARNING,
@@ -121,6 +113,19 @@ public class DynamicSearchHelper {
                     warning.getRequestType(),
                     warning.getClause()
                 });
+    }
+
+    private List<DynamicSearchWarning> warningList(Object existing, BaseRequest request) {
+        List<DynamicSearchWarning> warnings;
+        if (existing instanceof List<?>) {
+            @SuppressWarnings("unchecked")
+            List<DynamicSearchWarning> typed = (List<DynamicSearchWarning>) existing;
+            warnings = typed;
+            return warnings;
+        }
+        warnings = new ArrayList<>();
+        request.putExtension(WARNINGS_EXTENSION, warnings);
+        return warnings;
     }
 
     protected static JsonNode jsonFromString(String jsonExpr) {
@@ -176,11 +181,12 @@ public class DynamicSearchHelper {
     private void validateValueSyntax(JsonNode value) {
         if (value.isArray()) {
             value.forEach(this::validateValueSyntax);
+            return;
         }
-        else if (value.isObject()) {
-            // Existing Java grammar accepts reference objects, not arbitrary
-            // operator objects. Keep validation identical to native conversion.
-            unwrapValue(value);
+        if (value.isObject()) {
+        // Existing Java grammar accepts reference objects, not arbitrary
+        // operator objects. Keep validation identical to native conversion.
+        unwrapValue(value);
         }
     }
 

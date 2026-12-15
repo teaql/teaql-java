@@ -115,51 +115,81 @@ final class QueryRequestGraphCopy {
         active.put(source, true);
         try {
             Expression copy;
-            if (source.getClass() == PropertyReference.class) copy = new PropertyReference(((PropertyReference) source).getPropertyName());
-            else if (source.getClass() == Parameter.class) {
-                var parameter = (Parameter) source;
-                if (parameter.getOperator() == null) throw invalid("Query parameter is missing an operator");
-                copy = new Parameter(parameter.getName(), value(parameter.getValue(), 0), parameter.getOperator());
-            } else if (source.getClass() == Constant.class) {
-                var constant = new Constant(); constant.setValue(value(((Constant) source).getValue(), 0)); copy = constant;
-            } else if (source.getClass() == SimpleNamedExpression.class) {
-                var named = (SimpleNamedExpression) source; copy = new SimpleNamedExpression(named.name(), expression(named.getExpression(), depth + 1));
-            } else if (source.getClass() == SubQuerySearchCriteria.class) {
-                var membership = (SubQuerySearchCriteria) source;
-                copy = new SubQuerySearchCriteria(membership.getPropertyName(), request(membership.getDependsOn(), requestDepth + 1),
-                        membership.getDependsOnPropertyName(), membership.navigationOwned());
-            } else if (source.getClass() == VersionSearchCriteria.class)
-                copy = new VersionSearchCriteria((SearchCriteria) expression(((VersionSearchCriteria) source).getSearchCriteria(), depth + 1));
-            else if (source.getClass() == TypeCriteria.class)
-                copy = new TypeCriteria((Parameter) expression(((TypeCriteria) source).getTypeParameter(), depth + 1));
-            else if (source.getClass() == SimpleAggregation.class) {
-                var aggregate = (SimpleAggregation) source;
-                var result = new SimpleAggregation(aggregate.getName(), request(aggregate.getAggregateRequest(), requestDepth + 1), aggregate.isSingleNumber());
-                result.setOperation(aggregate.getOperation()); copy = result;
-            } else if (source instanceof FunctionApply function && FUNCTIONS.contains(source.getClass())) {
-                var arguments = function.getExpressions().stream().map(argument -> expression(argument, depth + 1)).toArray(Expression[]::new);
-                int arity = source instanceof Between ? 3 : source instanceof TwoOperatorCriteria ? 2
-                        : source instanceof NOT || source instanceof AggrExpression || source instanceof OneOperatorCriteria ? 1 : -1;
-                if (arity >= 0 && arguments.length != arity) throw invalid("Invalid query function arity");
-                if ((source instanceof AND || source instanceof OR)
-                        && Arrays.stream(arguments).anyMatch(argument -> !(argument instanceof SearchCriteria)))
-                    throw invalid("Boolean query functions require conditions");
-                if (source instanceof AND) copy = new AND(Arrays.copyOf(arguments, arguments.length, SearchCriteria[].class));
-                else if (source instanceof OR) copy = new OR(Arrays.copyOf(arguments, arguments.length, SearchCriteria[].class));
-                else if (source instanceof NOT) copy = new NOT((SearchCriteria) arguments[0]);
-                else if (source instanceof AggrExpression) copy = new AggrExpression((AggrFunction) function.getOperator(), arguments[0]);
-                else if (source instanceof Between) copy = new Between(arguments[0], arguments[1], arguments[2]);
-                else if (source instanceof TwoOperatorCriteria) copy = new TwoOperatorCriteria(function.getOperator(), arguments[0], arguments[1]);
-                else if (source instanceof OneOperatorCriteria) copy = new OneOperatorCriteria((Operator) function.getOperator(), arguments[0]);
-                else copy = new FunctionApply(function.getOperator(), arguments);
-            } else {
-                // Execution snapshots retain trusted custom parser extensions.
-                // Explicit copies cannot silently claim to freeze unknown ASTs.
-                if (typed) throw invalid("Query copy does not support expression type " + source.getClass().getName());
-                copy = source;
-            }
+            copy = copyExpression(source, depth);
             expressions.put(source, copy); return copy;
         } finally { active.remove(source); }
+    }
+
+    private Expression copyFunction(Expression source, Expression[] arguments, FunctionApply function) {
+        if (source instanceof AND) {
+            return new AND(Arrays.copyOf(arguments, arguments.length, SearchCriteria[].class));
+        }
+        if (source instanceof OR) {
+            return new OR(Arrays.copyOf(arguments, arguments.length, SearchCriteria[].class));
+        }
+        if (source instanceof NOT) {
+            return new NOT((SearchCriteria) arguments[0]);
+        }
+        if (source instanceof AggrExpression) {
+            return new AggrExpression((AggrFunction) function.getOperator(), arguments[0]);
+        }
+        if (source instanceof Between) {
+            return new Between(arguments[0], arguments[1], arguments[2]);
+        }
+        if (source instanceof TwoOperatorCriteria) {
+            return new TwoOperatorCriteria(function.getOperator(), arguments[0], arguments[1]);
+        }
+        if (source instanceof OneOperatorCriteria) {
+            return new OneOperatorCriteria((Operator) function.getOperator(), arguments[0]);
+        }
+        return new FunctionApply(function.getOperator(), arguments);
+    }
+
+    private Expression copyExpression(Expression source, int depth) {
+        if (source.getClass() == PropertyReference.class) {
+            return new PropertyReference(((PropertyReference) source).getPropertyName());
+        }
+        if (source.getClass() == Parameter.class) {
+            var parameter = (Parameter) source;
+            if (parameter.getOperator() == null) throw invalid("Query parameter is missing an operator");
+            return new Parameter(parameter.getName(), value(parameter.getValue(), 0), parameter.getOperator());
+        }
+        if (source.getClass() == Constant.class) {
+            var constant = new Constant(); constant.setValue(value(((Constant) source).getValue(), 0)); return constant;
+        }
+        if (source.getClass() == SimpleNamedExpression.class) {
+            var named = (SimpleNamedExpression) source; return new SimpleNamedExpression(named.name(), expression(named.getExpression(), depth + 1));
+        }
+        if (source.getClass() == SubQuerySearchCriteria.class) {
+            var membership = (SubQuerySearchCriteria) source;
+            return new SubQuerySearchCriteria(membership.getPropertyName(), request(membership.getDependsOn(), requestDepth + 1),
+                    membership.getDependsOnPropertyName(), membership.navigationOwned());
+        }
+        if (source.getClass() == VersionSearchCriteria.class) {
+            return new VersionSearchCriteria((SearchCriteria) expression(((VersionSearchCriteria) source).getSearchCriteria(), depth + 1));
+        }
+        if (source.getClass() == TypeCriteria.class) {
+            return new TypeCriteria((Parameter) expression(((TypeCriteria) source).getTypeParameter(), depth + 1));
+        }
+        if (source.getClass() == SimpleAggregation.class) {
+            var aggregate = (SimpleAggregation) source;
+            var result = new SimpleAggregation(aggregate.getName(), request(aggregate.getAggregateRequest(), requestDepth + 1), aggregate.isSingleNumber());
+            result.setOperation(aggregate.getOperation()); return result;
+        }
+        if (source instanceof FunctionApply function && FUNCTIONS.contains(source.getClass())) {
+            var arguments = function.getExpressions().stream().map(argument -> expression(argument, depth + 1)).toArray(Expression[]::new);
+            int arity = source instanceof Between ? 3 : source instanceof TwoOperatorCriteria ? 2
+                    : source instanceof NOT || source instanceof AggrExpression || source instanceof OneOperatorCriteria ? 1 : -1;
+            if (arity >= 0 && arguments.length != arity) throw invalid("Invalid query function arity");
+            if ((source instanceof AND || source instanceof OR)
+                    && Arrays.stream(arguments).anyMatch(argument -> !(argument instanceof SearchCriteria)))
+                throw invalid("Boolean query functions require conditions");
+            return copyFunction(source, arguments, function);
+        }
+        // Execution snapshots retain trusted custom parser extensions.
+        // Explicit copies cannot silently claim to freeze unknown ASTs.
+        if (typed) throw invalid("Query copy does not support expression type " + source.getClass().getName());
+        return source;
     }
 
     private Object value(Object source, int depth) {

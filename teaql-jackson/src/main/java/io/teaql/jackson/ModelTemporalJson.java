@@ -45,18 +45,26 @@ final class ModelTemporalJson {
     static void writeField(Object owner, String field, Object value, JsonGenerator output) throws IOException {
         String wire;
         try {
-            if (value instanceof LocalDate date) wire = DateTimeFormatter.ISO_LOCAL_DATE.format(date);
-            else if (value instanceof LocalTime time) wire = DateTimeFormatter.ISO_LOCAL_TIME.format(time);
-            else if (value instanceof LocalDateTime dateTime) wire = DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(dateTime);
-            else {
-                Instant instant = (Instant) value;
-                requireMillis(instant);
-                wire = instant.toString();
-            }
+            wire = formatTemporal(value);
         } catch (DateTimeException | ArithmeticException invalid) {
             throw ModelScalarJson.invalid(owner, field, "representable temporal value without precision loss");
         }
         output.writeStringField(field, wire);
+    }
+
+    private static String formatTemporal(Object value) {
+        if (value instanceof LocalDate date) {
+            return DateTimeFormatter.ISO_LOCAL_DATE.format(date);
+        }
+        if (value instanceof LocalTime time) {
+            return DateTimeFormatter.ISO_LOCAL_TIME.format(time);
+        }
+        if (value instanceof LocalDateTime dateTime) {
+            return DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(dateTime);
+        }
+        Instant instant = (Instant) value;
+        requireMillis(instant);
+        return instant.toString();
     }
 
     private static void requireMillis(Instant instant) {

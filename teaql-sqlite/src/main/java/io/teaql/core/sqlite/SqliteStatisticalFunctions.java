@@ -65,16 +65,7 @@ final class SqliteStatisticalFunctions {
             // signed high/unsigned low words preserves adjacent i64 values,
             // including mixed INTEGER/REAL inputs at the representation edge.
             double centered;
-            if (integer && integerOrigin) {
-                centered = ((double) (number >> 32) - (originLong >> 32)) * WORD
-                        + ((double) (number & 0xffff_ffffL) - (originLong & 0xffff_ffffL));
-            } else if (integer) {
-                centered = ((number >> 32) * WORD - originReal) + (number & 0xffff_ffffL);
-            } else if (integerOrigin) {
-                centered = (real - (originLong >> 32) * WORD) - (originLong & 0xffff_ffffL);
-            } else {
-                centered = real - originReal;
-            }
+            centered = centeredValue(integer, number, real);
             if (count == Long.MAX_VALUE) {
                 error("SQLite statistical count overflow");
                 return;
@@ -92,14 +83,28 @@ final class SqliteStatisticalFunctions {
             m2 = nextM2;
         }
 
+        private double centeredValue(boolean integer, long number, double real) {
+            if (integer && integerOrigin) {
+                return ((double) (number >> 32) - (originLong >> 32)) * WORD
+                        + ((double) (number & 0xffff_ffffL) - (originLong & 0xffff_ffffL));
+            }
+            if (integer) {
+                return ((number >> 32) * WORD - originReal) + (number & 0xffff_ffffL);
+            }
+            if (integerOrigin) {
+                return (real - (originLong >> 32) * WORD) - (originLong & 0xffff_ffffL);
+            }
+            return real - originReal;
+        }
+
         @Override
         protected void xFinal() throws SQLException {
             if (count == 0 || (!population && count < 2)) {
                 result();
-            } else {
-                double variance = m2 / (population ? count : count - 1);
-                result(squareRoot ? Math.sqrt(variance) : variance);
+                return;
             }
+            double variance = m2 / (population ? count : count - 1);
+            result(squareRoot ? Math.sqrt(variance) : variance);
         }
     }
 
@@ -119,19 +124,26 @@ final class SqliteStatisticalFunctions {
                 return;
             }
             long next = value_long(0);
-            if (!seen) bits = next;
-            else bits = switch (operation) {
-                case '&' -> bits & next;
-                case '|' -> bits | next;
-                default -> bits ^ next;
+            if (!seen) {
+                bits = next;
+                seen = true;
+                return;
+            }
+            bits = switch (operation) {
+            case '&' -> bits & next;
+            case '|' -> bits | next;
+            default -> bits ^ next;
             };
             seen = true;
         }
 
         @Override
         protected void xFinal() throws SQLException {
-            if (seen) result(bits);
-            else result();
+            if (seen) {
+                result(bits);
+                return;
+            }
+            result();
         }
     }
 }

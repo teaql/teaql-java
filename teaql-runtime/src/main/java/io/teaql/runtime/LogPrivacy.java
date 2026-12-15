@@ -71,7 +71,9 @@ public final class LogPrivacy {
                         && (raw instanceof CharSequence || raw instanceof Number || raw instanceof Boolean
                             || raw instanceof java.time.temporal.Temporal)
                         ? TeaQLRuntime.maskAuditValue(raw.toString()) : REDACTED);
-            } else values.add(copyValue(raw));
+                continue;
+            }
+            values.add(copyValue(raw));
         }
         if (source.getIntentRedactions() != null) source.getIntentRedactions().appendTo(secrets, allow);
         ExecutionMetadata safe = new ExecutionMetadata();
@@ -134,20 +136,30 @@ public final class LogPrivacy {
                 omission = "unsupported_literal_or_binding_mismatch";
             }
         }
+        applyOmissionPolicy(omission, safe, allow, anyMasked, masked, rendered);
+        if (allow && safe.getLogMode().startsWith("DEBUG"))
+            SqlLogProjectionCache.remember(safe, sql(source, false));
+        return safe;
+    }
+
+    private static void applyOmissionPolicy(
+            String omission,
+            ExecutionMetadata safe,
+            boolean allow,
+            boolean anyMasked,
+            List<Boolean> masked,
+            String rendered) {
         if (omission != null) {
             safe.setLogMode("OMITTED");
             safe.setSqlOmissionReason(omission);
             safe.setParameterizedQuery("[REDACTED SQL; NOT REPLAYABLE]");
             safe.setDebugQuery("-- TeaQL SQL OMITTED; NOT REPLAYABLE; reason=" + omission);
-        } else {
-            String header = allow ? DEBUG_LABEL : "-- TeaQL " + safe.getLogMode() + "\n";
-            if (anyMasked) header += (allow ? "-- DEBUG PARTIALLY MASKED; " : "-- ") + "NOT REPLAYABLE; masked_parameters="
-                    + masked.stream().filter(Boolean::booleanValue).count() + "\n";
-            safe.setDebugQuery(header + rendered);
+            return;
         }
-        if (allow && safe.getLogMode().startsWith("DEBUG"))
-            SqlLogProjectionCache.remember(safe, sql(source, false));
-        return safe;
+        String header = allow ? DEBUG_LABEL : "-- TeaQL " + safe.getLogMode() + "\n";
+        if (anyMasked) header += (allow ? "-- DEBUG PARTIALLY MASKED; " : "-- ") + "NOT REPLAYABLE; masked_parameters="
+                + masked.stream().filter(Boolean::booleanValue).count() + "\n";
+        safe.setDebugQuery(header + rendered);
     }
 
     private static String hideIntent(String value) { return value == null || value.isEmpty() ? value : REDACTED; }

@@ -20,26 +20,24 @@ public class Parser {
                 if (preIsEscape) {
                     sb.append(c);
                     preIsEscape = false;
+                    continue;
                 }
-                else {
-                    if (!sb.isEmpty()) {
-                        result.add(sb.toString());
-                        sb.clear();
-                    }
+                if (!sb.isEmpty()) {
+                    result.add(sb.toString());
+                    sb.clear();
                 }
+                continue;
             }
-            else if (c == '\\') {
+            if (c == '\\') {
                 if (preIsEscape) {
                     sb.append(c);
                     preIsEscape = false;
+                    continue;
                 }
-                else {
-                    preIsEscape = true;
-                }
+                preIsEscape = true;
+                continue;
             }
-            else {
-                sb.append(c);
-            }
+            sb.append(c);
         }
         if (!sb.isEmpty()) {
             result.add(sb.toString());
@@ -57,23 +55,20 @@ public class Parser {
                 if (preIsEscape) {
                     sb.append(c);
                     preIsEscape = false;
+                    continue;
                 }
-                else {
-                    return new StringPair(sb.toString(), StrUtil.subSuf(input, i + 1));
-                }
+                return new StringPair(sb.toString(), StrUtil.subSuf(input, i + 1));
             }
-            else if (c == '\\') {
+            if (c == '\\') {
                 if (preIsEscape) {
                     sb.append(c);
                     preIsEscape = false;
+                    continue;
                 }
-                else {
-                    preIsEscape = true;
-                }
+                preIsEscape = true;
+                continue;
             }
-            else {
-                sb.append(c);
-            }
+            sb.append(c);
         }
         return new StringPair(sb.toString(), "");
     }

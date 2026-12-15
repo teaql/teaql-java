@@ -145,14 +145,18 @@ public interface HttpRequestService {
 
         public List<TraceNode> businessTraceChain() {
             var chain = new ArrayList<TraceNode>();
+            appendParentTrace(chain);
+            chain.add(new TraceNode(TraceKind.COMMENT, profile, comment));
+            return List.copyOf(chain);
+        }
+
+        private void appendParentTrace(ArrayList<TraceNode> chain) {
             if (parentTraceChain.isEmpty()) {
                 chain.add(new TraceNode(intentKind == IntentKind.PURPOSE
                         ? TraceKind.PURPOSE : TraceKind.AUDIT_REASON, profile, intent));
-            } else {
-                chain.addAll(parentTraceChain);
+                return;
             }
-            chain.add(new TraceNode(TraceKind.COMMENT, profile, comment));
-            return List.copyOf(chain);
+            chain.addAll(parentTraceChain);
         }
 
         /** Structured safe projection; never includes IDs, path, headers, or body. */

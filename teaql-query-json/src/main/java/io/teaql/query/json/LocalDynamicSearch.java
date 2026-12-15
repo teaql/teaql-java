@@ -119,10 +119,7 @@ public final class LocalDynamicSearch {
                 }
                 if (op.equals("$contains") && !type.equals("string"))
                     throw invalid("String operator requires a string field");
-                if (value.isArray()) {
-                    if (!list) throw invalid("Unexpected search value list");
-                    for (JsonNode item : value) scalar(item, type);
-                } else scalar(value, type);
+                validateFilterValue(value, list, type);
                 filters.add(new Filter(field.getKey(), op, value.deepCopy()));
             }
         }
@@ -133,19 +130,34 @@ public final class LocalDynamicSearch {
                     || !Set.of("asc", "desc").contains(item.get("direction").textValue()))
                 throw invalid("Invalid dynamic search ordering");
             String path = item.get("field").textValue();
-            if (fieldType(path, entity, models) == null) warnings.add(new Warning(entity, "ORDER_BY", path));
-            else orders.add(new Order(path, item.get("direction").textValue()));
+            if (fieldType(path, entity, models) == null) {
+                warnings.add(new Warning(entity, "ORDER_BY", path));
+                continue;
+            }
+            orders.add(new Order(path, item.get("direction").textValue()));
         }
         Result result = new Result(filters, orders, warnings);
         emit(warnings, warn);
         return result;
     }
 
+    private static void validateFilterValue(JsonNode value, boolean list, String type) {
+        if (value.isArray()) {
+            if (!list) throw invalid("Unexpected search value list");
+            for (JsonNode item : value) scalar(item, type);
+            return;
+        }
+        scalar(value, type);
+    }
+
     private static void emit(List<Warning> warnings, Consumer<Warning> warn) {
         for (Warning warning : warnings) {
-            if (warn != null) warn.accept(warning);
-            else LOG.warning(() -> warning.code() + " entity=" + warning.entity()
-                    + " clause=" + warning.clause() + " fieldPath=<omitted>");
+            if (warn != null) {
+                warn.accept(warning);
+                continue;
+            }
+            LOG.warning(() -> warning.code() + " entity=" + warning.entity()
+               + " clause=" + warning.clause() + " fieldPath=<omitted>");
         }
     }
 

@@ -60,8 +60,11 @@ final class SqliteDecimalSchemaVerifier {
             if (depth == 0 && "check".equals(tokens.get(index))
                     && index + check.size() <= tokens.size()
                     && tokens.subList(index, index + check.size()).equals(check)) return true;
-            if ("(".equals(tokens.get(index))) depth++;
-            else if (")".equals(tokens.get(index))) depth--;
+            if ("(".equals(tokens.get(index))) {
+                depth++;
+                continue;
+            }
+            if (")".equals(tokens.get(index))) depth--;
         }
         return false;
     }
@@ -75,14 +78,17 @@ final class SqliteDecimalSchemaVerifier {
         int depth = 1;
         for (int index = opening + 1; index < tokens.size(); index++) {
             String token = tokens.get(index);
-            if ("(".equals(token)) depth++;
-            else if (")".equals(token) && --depth == 0) {
+            if ("(".equals(token)) {
+                depth++;
+            }
+            if (")".equals(token) && --depth == 0) {
                 columns.add(current);
                 break;
-            } else if (",".equals(token) && depth == 1) {
-                columns.add(current);
-                current = new ArrayList<>();
-                continue;
+            }
+            if (",".equals(token) && depth == 1) {
+            columns.add(current);
+            current = new ArrayList<>();
+            continue;
             }
             current.add(token);
         }
@@ -95,15 +101,21 @@ final class SqliteDecimalSchemaVerifier {
             char current = sql.charAt(offset);
             if (Character.isWhitespace(current)) {
                 offset++;
-            } else if (current == '-' && offset + 1 < sql.length() && sql.charAt(offset + 1) == '-') {
+                continue;
+            }
+            if (current == '-' && offset + 1 < sql.length() && sql.charAt(offset + 1) == '-') {
                 offset += 2;
                 while (offset < sql.length() && sql.charAt(offset) != '\n') offset++;
-            } else if (current == '/' && offset + 1 < sql.length() && sql.charAt(offset + 1) == '*') {
+                continue;
+            }
+            if (current == '/' && offset + 1 < sql.length() && sql.charAt(offset + 1) == '*') {
                 offset += 2;
                 while (offset + 1 < sql.length()
                         && !(sql.charAt(offset) == '*' && sql.charAt(offset + 1) == '/')) offset++;
                 offset = Math.min(sql.length(), offset + 2);
-            } else if (current == '\'' || current == '"' || current == '`' || current == '[') {
+                continue;
+            }
+            if (current == '\'' || current == '"' || current == '`' || current == '[') {
                 char close = current == '[' ? ']' : current;
                 offset++;
                 StringBuilder content = new StringBuilder();
@@ -113,12 +125,17 @@ final class SqliteDecimalSchemaVerifier {
                         if (offset < sql.length() && sql.charAt(offset) == close) {
                             content.append(close);
                             offset++;
-                        } else break;
-                    } else content.append(next);
+                            continue;
+                        }
+                        break;
+                    }
+                    content.append(next);
                 }
                 tokens.add(current == '\'' ? "<sql-string>"
                         : content.toString().toLowerCase(Locale.ROOT));
-            } else if (Character.isLetterOrDigit(current) || current == '_' || current == '$') {
+                continue;
+            }
+            if (Character.isLetterOrDigit(current) || current == '_' || current == '$') {
                 int start = offset++;
                 while (offset < sql.length()) {
                     char next = sql.charAt(offset);
@@ -126,10 +143,10 @@ final class SqliteDecimalSchemaVerifier {
                     offset++;
                 }
                 tokens.add(sql.substring(start, offset).toLowerCase(Locale.ROOT));
-            } else {
-                tokens.add(String.valueOf(current));
-                offset++;
+                continue;
             }
+            tokens.add(String.valueOf(current));
+            offset++;
         }
         return tokens;
     }

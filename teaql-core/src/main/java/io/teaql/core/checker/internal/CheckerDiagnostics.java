@@ -48,10 +48,10 @@ public final class CheckerDiagnostics {
                 var rendered=CheckerMessageRendering.render(context,result,lengths[i],secrets,presentationWarnings);
                 result.setNaturalLanguageStatement(rendered.text());
                 CheckerPresentationCache.remember(result,lengths[i],rendered.plans());
-            } else {
-                CheckerPresentationCache.forget(result);
-                result.setNaturalLanguageStatement(SensitiveValueProjection.scrub(message,secrets));
+                continue;
             }
+            CheckerPresentationCache.forget(result);
+            result.setNaturalLanguageStatement(SensitiveValueProjection.scrub(message,secrets));
             // Rendering already uses safe values. Scrubbing a generated message
             // again could corrupt its numeric bound/length when a secret is "1".
         }
@@ -64,7 +64,9 @@ public final class CheckerDiagnostics {
                     var rendered=CheckerMessageRendering.render(context,result,length,secrets,presentationWarnings);
                     result.setNaturalLanguageStatement(rendered.text());
                     CheckerPresentationCache.remember(result,length,rendered.plans());
-                } else result.setNaturalLanguageStatement(SensitiveValueProjection.scrub(result.getNaturalLanguageStatement(),secrets));
+                    continue;
+                }
+                result.setNaturalLanguageStatement(SensitiveValueProjection.scrub(result.getNaturalLanguageStatement(),secrets));
             }
         if (invokeHook) for (var result : results) {
             String before=result.getNaturalLanguageStatement();
