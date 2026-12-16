@@ -69,7 +69,7 @@ public final class SqliteCommittedSnapshot {
             var catalog = body.putArray("entity_types"); var rows = body.putArray("rows");
             long usedBytes = 0;
             for (Table table : tables) {
-                catalog.add(table.entity().getType());
+                catalog.add(io.teaql.core.meta.CommittedModelNames.entity(table.entity()));
                 List<String> columns = new ArrayList<>(List.of(quoted(table.id()) + " AS snapshot_id", quoted(table.version()) + " AS snapshot_version"));
                 for (int i = 0; i < table.fields().size(); i++) columns.add(quoted(mapping(table.fields().get(i)).column()) + " AS snapshot_field_" + i);
                 int remaining = limits.maxRows() - rows.size();
@@ -77,13 +77,13 @@ public final class SqliteCommittedSnapshot {
                         + " FROM " + quoted(table.table()) + " ORDER BY " + quoted(table.id()) + " LIMIT ?",
                         new Object[] {remaining + 1})) {
                     if (rows.size() == limits.maxRows()) throw invalid("snapshot row budget exceeded");
-                    ObjectNode row = JSON.createObjectNode().put("entity_type", table.entity().getType())
+                    ObjectNode row = JSON.createObjectNode().put("entity_type", io.teaql.core.meta.CommittedModelNames.entity(table.entity()))
                             .put("entity_id", integer(values.get("snapshot_id")).toString())
                             .put("version", integer(values.get("snapshot_version")).toString());
                     ObjectNode fields = row.putObject("fields");
-                    for (int i = 0; i < table.fields().size(); i++) fields.set(table.fields().get(i).getName(), encode(table.fields().get(i), values.get("snapshot_field_" + i)));
+                    for (int i = 0; i < table.fields().size(); i++) fields.set(table.fields().get(i).getName(), encode(context, table.fields().get(i), values.get("snapshot_field_" + i)));
                     // Same structural decoder/representability checks as the target, not Checker/Fix.
-                    decodeSnapshotRow(metadata, row);
+                    decodeSnapshotRow(context, metadata, row);
                     usedBytes += bytes(row.toString()); if (usedBytes > limits.maxPayloadBytes()) throw invalid("snapshot byte budget exceeded");
                     rows.add(row);
                 }
@@ -127,10 +127,10 @@ public final class SqliteCommittedSnapshot {
             Set<String> catalog = new TreeSet<>();
             if (!body.path("entity_types").isArray()) throw invalid("snapshot catalog is missing");
             for (JsonNode type : body.path("entity_types")) if (!type.isTextual() || !catalog.add(type.textValue())) throw invalid("snapshot catalog is invalid");
-            if (!catalog.equals(new TreeSet<>(tables.stream().map(t -> t.entity().getType()).toList()))) throw invalid("snapshot catalog differs from model");
+            if (!catalog.equals(new TreeSet<>(tables.stream().map(t -> io.teaql.core.meta.CommittedModelNames.entity(t.entity())).toList()))) throw invalid("snapshot catalog differs from model");
             List<Mutation> mutations = new ArrayList<>(); Set<String> identities = new HashSet<>();
             for (JsonNode row : body.path("rows")) {
-                Mutation mutation = decodeSnapshotRow(metadata, row);
+                Mutation mutation = decodeSnapshotRow(context, metadata, row);
                 if (!identities.add(mutation.table() + ":" + mutation.id())) throw invalid("duplicate snapshot row");
                 mutations.add(mutation);
             }
@@ -185,21 +185,23 @@ public final class SqliteCommittedSnapshot {
             if (entity.getParent() != null || entity.hasChildren() || entity.findIdProperty() == null || entity.findVersionProperty() == null) throw invalid("unsupported snapshot entity mapping");
             Mapping id = mapping(entity.findIdProperty()), version = mapping(entity.findVersionProperty());
             String physicalName = id.table().toLowerCase(Locale.ROOT);
-            if (!names.add(entity.getType()) || !physical.add(physicalName) || physicalName.startsWith("teaql_event_") || !id.table().equals(version.table())) throw invalid("ambiguous/reserved snapshot table");
+            if (!names.add(io.teaql.core.meta.CommittedModelNames.entity(entity)) || !physical.add(physicalName) || physicalName.startsWith("teaql_event_") || !id.table().equals(version.table())) throw invalid("ambiguous/reserved snapshot table");
             var fields = entity.getOwnProperties().stream().filter(p -> !p.isId() && !p.isVersion()).toList();
             Set<String> columns = new HashSet<>(List.of(id.column(), version.column()));
             for (PropertyDescriptor field : fields) if (!id.table().equals(mapping(field).table()) || !columns.add(mapping(field).column())) throw invalid("unsupported snapshot field mapping");
             result.add(new Table(entity, fields, id.table(), id.column(), version.column()));
         }
         if (result.isEmpty()) throw invalid("snapshot requires an installed model");
-        result.sort(Comparator.comparing(t -> t.entity().getType())); return result;
+        result.sort(Comparator.comparing(t -> io.teaql.core.meta.CommittedModelNames.entity(t.entity()))); return result;
     }
-    private static JsonNode encode(PropertyDescriptor property, Object value) {
+    private static JsonNode encode(UserContext context, PropertyDescriptor property, Object value) {
         JsonNode wire;
         Class<?> type = property.getType() == null ? null : property.getType().javaType();
         if (value == null) wire = JSON.nullNode();
+        else if (type == java.time.LocalDateTime.class) wire = JSON.valueToTree(
+                UtcCommittedLocalDateTime.encodeStorage(context.getAttribute("teaql.business.zone"), value));
         else if (property instanceof Relation relation) wire = JSON.createObjectNode()
-                .put("entity_type", relation.getReverseProperty().getOwner().getType()).put("entity_id", integer(value).toString());
+                .put("entity_type", io.teaql.core.meta.CommittedModelNames.entity(relation.getReverseProperty().getOwner())).put("entity_id", integer(value).toString());
         else if (type == Boolean.class || type == boolean.class) {
             long number = integer(value); if (number != 0 && number != 1) throw invalid("source Boolean storage is invalid"); wire = JSON.valueToTree(number == 1);
         } else if (type == BigDecimal.class || type == java.math.BigInteger.class) {
@@ -210,7 +212,7 @@ public final class SqliteCommittedSnapshot {
         else if (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long) wire = JSON.valueToTree(integer(value).toString());
         else if (value instanceof String text) wire = JSON.valueToTree(text);
         else throw invalid("source storage representation is unsupported");
-        Object decoded = decodeValue(property, wire);
+        Object decoded = decodeValue(context, property, wire);
         if (!sameValue(new Field(mapping(property).column(), decoded, type == BigDecimal.class || type == java.math.BigInteger.class), value)) throw invalid("source field cannot be represented losslessly");
         return wire;
     }
