@@ -433,6 +433,51 @@ public class DerivedQueryTraceSqliteTest {
         }
     }
 
+    @Test public void statsFromRollupPreservesEachParentAndItsIndependentBreakdowns() throws Exception {
+        try (var fixture = new Fixture(true)) {
+            var documents = fixture.documents().intent("load documents", "compare line activity");
+            var byDocument = fixture.lines().intent("group lines by document", null);
+            byDocument.count("lines");
+            byDocument.sum("total", "documentNumber");
+            var dimension = fixture.documents().intent("group visible documents", null);
+            dimension.groupBy("documentId", "id");
+            // Generated rollUpTo binds the same builder as both membership and dimension.
+            byDocument.appendSearchCriteria(new SubQuerySearchCriteria("document", dimension, "id"));
+            byDocument.groupBy("document", dimension, QueryOperation.nativeMethod(
+                    QueryOperation.Kind.AGGREGATE, "rollUpToDocument", null, "document"));
+            // The fixture stores the owning ID separately from the relation being rolled up.
+            documents.addRelationAggregate("byDocument", byDocument, "documentNumber", false,
+                    QueryOperation.nativeMethod(QueryOperation.Kind.AGGREGATE, "statsFromLinesAs", "byDocument", "lines"));
+            var open = fixture.lines().where("state", Operator.EQUAL, "OPEN");
+            open.count("lines");
+            open.groupBy("state");
+            documents.addRelationAggregate("open", open, "document", false,
+                    QueryOperation.nativeMethod(QueryOperation.Kind.AGGREGATE, "statsFromLinesAs", "open", "lines"));
+
+            var rows = fixture.context.getRuntime().executeForList(fixture.context, documents);
+            assertEquals(2, rows.size());
+            for (var row : rows) {
+                long id = row.getId(), expected = id == 100 ? 2 : 1;
+                var buckets = (List<?>) row.getDynamicProperty("byDocument");
+                assertEquals(1, buckets.size());
+                var bucket = (Map<?, ?>) buckets.get(0);
+                assertEquals(id, ((Number) ((Map<?, ?>) bucket.get("document")).get("documentId")).longValue());
+                assertEquals(expected, ((Number) bucket.get("lines")).longValue());
+                assertEquals(id * expected, ((Number) bucket.get("total")).longValue());
+                assertFalse(bucket.containsKey("documentNumber"));
+                var filtered = (List<?>) row.getDynamicProperty("open");
+                assertEquals(1, filtered.size());
+                var onlyOpen = (Map<?, ?>) filtered.get(0);
+                assertEquals("OPEN", onlyOpen.get("state"));
+                assertEquals(1, ((Number) onlyOpen.get("lines")).intValue());
+            }
+            assertEquals(List.of("load documents", "statsFromLinesAs(\"open\")"), businessComments(fixture.sql.get(2)));
+            assertNull(byDocument.getPartitionProperty());
+            assertSame(dimension, ((SubQuerySearchCriteria) byDocument.getSearchCriteria()).getDependsOn());
+            assertNull(dimension.requestScope());
+        }
+    }
+
     @Test public void nativeRelatedCountOwnsOneOperationNodeAndRetainsPrivacy() throws Exception {
         var fixture = new Fixture(true);
         var root = fixture.withOpenCount().where("name", Operator.EQUAL, PRIVATE_NAME)
@@ -449,7 +494,7 @@ public class DerivedQueryTraceSqliteTest {
 
     @Test public void facetReverseSumKeepsExplicitCommentAndRejectsBlankBeforeAggregateSql() throws Exception {
         for (boolean logging : List.of(true, false)) {
-            for (String comment : List.of("sum visible document numbers", "", " \t", "\u0085")) {
+            for (String comment : Arrays.asList(null, "sum visible document numbers", "", " \t", "\u0085")) {
                 var fixture = new Fixture(logging);
                 var sum = fixture.lines().intent(comment, null);
                 var values = fixture.documents().intent("load document facets", null);
@@ -461,7 +506,7 @@ public class DerivedQueryTraceSqliteTest {
                 root.addFacet("documents", "document", values, true,
                         QueryOperation.nativeMethod(QueryOperation.Kind.FACET, "facetByDocumentAs", "documents", "document"));
                 fixture.returnedQueries.clear();
-                if (!comment.equals("sum visible document numbers")) {
+                if (comment != null && !comment.equals("sum visible document numbers")) {
                     assertThrows(RequestIntentException.class,
                             () -> fixture.context.getRuntime().executeForList(fixture.context, root));
                     assertTrue("invalid aggregate must not reach SQLite", fixture.returnedQueries.stream()
@@ -483,9 +528,12 @@ public class DerivedQueryTraceSqliteTest {
                 Set<ExecutionMetadata> statements = Collections.newSetFromMap(new IdentityHashMap<>());
                 fixture.returnedQueries.forEach(result -> statements.addAll(result.statements()));
                 assertEquals(4, statements.size());
-                var expected = List.of("load open lines", "facetByDocumentAs(\"documents\")",
-                        "aggregate document", comment);
-                assertEquals(1, statements.stream().filter(entry -> businessComments(entry).equals(expected)).count());
+                var expected = new ArrayList<>(List.of("load open lines", "facetByDocumentAs(\"documents\")",
+                        "aggregate document"));
+                if (comment != null) expected.add(comment);
+                // Without a local comment the facet count and its reverse SUM share a trace path.
+                assertEquals(comment == null ? 2 : 1,
+                        statements.stream().filter(entry -> businessComments(entry).equals(expected)).count());
                 assertEquals(logging ? 4 : 0, fixture.sql.size());
                 assertEquals(comment, sum.comment()); assertNull(sum.requestScope());
             }

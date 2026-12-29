@@ -57,6 +57,7 @@ public class MemoryAggregationTest {
     private DefaultUserContext context;
     private MemoryDataService service;
     private boolean denyNestedQuery;
+    private int policyCalls;
 
     @Before public void setup() {
         var metadata = new SimpleEntityMetaFactory();
@@ -73,6 +74,7 @@ public class MemoryAggregationTest {
         context = new DefaultUserContext(TeaQLRuntime.builder().metadata(metadata).dataService("memory", service)
                 .queryPolicy(new QueryPolicy() {
                     @Override public void enforceSelect(UserContext caller, SearchRequest<?> request) {
+                        policyCalls++;
                         if (denyNestedQuery && QueryRequestScope.capture(request).parentRequest() != null)
                             throw new TeaQLRuntimeException("memory nested query denied by policy");
                     }
@@ -231,7 +233,24 @@ public class MemoryAggregationTest {
         assertTrue(error.getMessage().contains("denied by policy"));
         assertFalse(parent.hasDynamicProperty("rows"));
         denyNestedQuery = false;
+        policyCalls = 0;
         number("0", list(request).get(0).getDynamicProperty("rows"));
+        assertEquals("One parent, one count and one sum", 3, policyCalls);
+    }
+    @Test public void relatedRollupCannotSilentlyGroupByForeignKeyAndLoseTargetFilters() {
+        var parent = saved(new Sample().bucket("parent").amount(null).parent(null));
+        saved(new Sample().bucket("child").amount(7).parent(parent));
+        var hidden = new Request().only("hidden");
+        hidden.groupBy("bucket");
+        var child = new Request().only("child");
+        child.count("rows");
+        child.appendSearchCriteria(new SubQuerySearchCriteria("parent", hidden, "id"));
+        child.groupBy("parent", hidden);
+        var request = new Request().only("parent");
+        request.addRelationAggregate("totals", child, "parent", false, null);
+        var error = assertThrows(TeaQLRuntimeException.class, () -> list(request));
+        assertTrue(error.getMessage(), error.getMessage().contains("roll-up dimensions"));
+        assertFalse(parent.hasDynamicProperty("totals"));
     }
     @Test public void malformedRelatedAggregatesFailEvenWithoutAnyVisibleParents() {
         var request = new Request().only("absent");

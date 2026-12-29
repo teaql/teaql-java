@@ -42,6 +42,33 @@ public final class QueryRequestScope {
     public QueryRequestScope deriveOperation(String name, QueryOperation operation) {
         return new QueryRequestScope(this, name, operation.comment(), intent, operation);
     }
+    /** Keep prepared roll-ups and their SQL statement on the same operation node. */
+    public QueryRequestScope deriveAggregation(SimpleAggregation aggregate, String relationName) {
+        var child = aggregate.getAggregateRequest();
+        String type = child.getTypeName();
+        var existing = child.requestScope();
+        QueryRequestScope owner;
+        if (parent != null && parent.operation != null && parent.operation.kind() == QueryOperation.Kind.FACET) {
+            String helper = "aggregate " + parent.operation.relation();
+            // A facet helper, with or without a local comment, is a sibling
+            // of the facet's value query rather than its descendant.
+            if (existing != null) {
+                var candidate = existing.parent == parent ? existing : existing.parent;
+                if (candidate != null && candidate.parent == parent && candidate.operation == null
+                        && type.equals(candidate.name) && helper.equals(candidate.comment)) return existing;
+            }
+            owner = parent.deriveHelper(type, helper);
+        } else {
+            var descriptor = aggregate.getOperation() != null ? aggregate.getOperation()
+                    : QueryOperation.framework(QueryOperation.Kind.AGGREGATE, aggregate.getName(), relationName);
+            var operationScope = existing == null || existing.operation != null ? existing : existing.parent;
+            if (operationScope != null && operationScope.parent == this && descriptor.equals(operationScope.operation))
+                return existing;
+            owner = deriveOperation(type, descriptor);
+        }
+        String local = existing == null ? child.comment() : existing.comment();
+        return local == null || existing != null && existing.operation != null ? owner : owner.deriveChild(type, local);
+    }
     public QueryRequestScope deriveHelper(String name, String comment) {
         // Reuse the same Unicode-aware, value-free required-comment diagnostic.
         QueryIntent.of(comment, intent.purpose());

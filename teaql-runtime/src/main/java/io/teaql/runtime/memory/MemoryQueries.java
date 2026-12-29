@@ -20,6 +20,10 @@ final class MemoryQueries {
     }
 
     DefaultQueryResult execute(SearchRequest<?> request) {
+        // A local FK is not a joined dimension. Never discard the related
+        // request's filters or policy when the statistical join is unavailable.
+        if (!request.getPropagateDimensions().isEmpty())
+            throw new TeaQLRuntimeException("Memory aggregation does not support roll-up dimensions");
         SearchCriteria criteria = resolveCriteria(request.getSearchCriteria(), request);
         var members = new ArrayList<Entity>();
         for (Entity row : rows.apply(request.getTypeName())) if (filter.accept(row, criteria)) members.add(row);
