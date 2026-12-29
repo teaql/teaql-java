@@ -51,9 +51,15 @@ jobs:
             echo "Release already exists and will not be overwritten: $VERSION" >&2
             exit 1
           fi
-      - name: Publish all Maven modules
+      - name: Publish the Maven parent and runtime modules
         if: github.event_name == 'push'
-        run: mvn -B deploy -DskipTests -pl '!examples/conformance/java-lib-core/lib,!examples/conformance/java-app-console'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t modules < <(sed -n 's:.*<module>\(teaql-[^<]*\)</module>.*:\1:p' pom.xml)
+          test "${#modules[@]}" -eq 35
+          projects=$(IFS=,; echo "${modules[*]}")
+          mvn -B deploy -DskipTests -pl ".,$projects"
         env:
           TEAQL_MAVEN_USERNAME: ${{ secrets.TEAQL_MAVEN_USERNAME }}
           TEAQL_MAVEN_PASSWORD: ${{ secrets.TEAQL_MAVEN_PASSWORD }}

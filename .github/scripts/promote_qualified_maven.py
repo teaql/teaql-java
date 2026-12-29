@@ -51,12 +51,13 @@ def verify(source, tag, expected_sha, manifest_path, packages):
     assert re.fullmatch(r'[a-f0-9]{64}', internal['receiptSHA256'])
     pom = ET.fromstring(subprocess.check_output(git + ['show', commit + ':pom.xml']))
     modules = [node.text for node in pom.findall('{*}modules/{*}module') if not node.text.startswith('examples/')]
-    assert len(modules) == 34 and all('/' not in name for name in modules)
+    expected_modules = 35 if 'teaql-object-reference' in modules else 34
+    assert len(modules) == expected_modules and all('/' not in name for name in modules)
     version = manifest['version']
     names = {'teaql-java-parent-' + version + '.pom'}
     names.update(module + '-' + version + suffix for module in modules for suffix in ['.pom', '.jar', '-sources.jar'])
     artifacts = {row['file']: row for row in manifest['artifacts']}
-    assert len(manifest['artifacts']) == len(artifacts) == len(names) == 103 and set(artifacts) == names
+    assert len(manifest['artifacts']) == len(artifacts) == len(names) == 1 + 3 * expected_modules and set(artifacts) == names
     assert {file.name for file in packages.iterdir()} == names
     for name, item in artifacts.items():
         path = packages / name
@@ -115,7 +116,7 @@ def main():
                     '--pattern', '*.jar', '--dir', str(packages)], 'download-qualified-files')
             manifest, modules = verify(args.source.resolve(), args.tag, args.manifest_sha256, qualification, packages)
             receipt.update(sourceCommit=manifest['sourceCommit'], version=manifest['version'],
-                verifiedNativeFiles=103, signedManifestBindingVerified=True, modules=modules)
+                verifiedNativeFiles=len(manifest['artifacts']), signedManifestBindingVerified=True, modules=modules)
             if args.deploy:
                 assert args.settings.is_file()
                 receipt['credentialsOrigin'] = 'authorized GitHub Maven environment via setup-java server TEAQL'
