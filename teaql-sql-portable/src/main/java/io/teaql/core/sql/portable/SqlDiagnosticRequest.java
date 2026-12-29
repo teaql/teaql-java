@@ -126,18 +126,7 @@ final class SqlDiagnosticRequest extends TempRequest {
     static SqlDiagnosticRequest forAggregation(SearchRequest<?> child, SqlIntentRedactions source,
             SearchRequest<?> parent, io.teaql.core.SimpleAggregation aggregate, String relationName) {
         var parentScope = io.teaql.core.QueryRequestScope.capture(parent);
-        var facet = parentScope.parentRequest();
-        io.teaql.core.QueryRequestScope operationScope;
-        if (facet != null && facet.operation() != null && facet.operation().kind() == io.teaql.core.QueryOperation.Kind.FACET) {
-            operationScope = facet.deriveHelper(child.getTypeName(), "aggregate " + facet.operation().relation());
-        } else {
-            var operation = aggregate.getOperation() == null
-                    ? io.teaql.core.QueryOperation.framework(io.teaql.core.QueryOperation.Kind.AGGREGATE, aggregate.getName(), relationName)
-                    : aggregate.getOperation();
-            operationScope = parentScope.deriveOperation(child.getTypeName(), operation);
-        }
-        String comment = child.requestScope() == null ? child.comment() : child.requestScope().comment();
-        var scope = comment == null ? operationScope : operationScope.deriveChild(child.getTypeName(), comment);
+        var scope = parentScope.deriveAggregation(aggregate, relationName);
         return forOwnedScope(child, source, parent, scope, relationName);
     }
 

@@ -251,7 +251,7 @@ public class TeaQLRuntime implements AutoCloseable {
         // captured beforehand and cannot be overwritten by the policy. Statistical
         // membership predicates need the same child policy/scope preparation even
         // when the outer result is an ordinary entity list rather than aggregation.
-        request = new StatisticsRequestPreparation(queryPolicy).prepare(context, request, requestScope);
+        request = new StatisticsRequestPreparation(this).prepare(context, request, requestScope);
         if (request.getAggregations() != null && !request.getAggregations().getDimensions().isEmpty()) {
             throw new TeaQLRuntimeException("Grouped projections require the aggregation result boundary");
         }
@@ -313,7 +313,7 @@ public class TeaQLRuntime implements AutoCloseable {
         try {
         QueryIntent intent = QueryIntent.of(request.comment(), request.purpose());
         var requestScope = QueryRequestScope.capture(request);
-        request = new StatisticsRequestPreparation(queryPolicy).prepare(context, request, requestScope);
+        request = new StatisticsRequestPreparation(this).prepare(context, request, requestScope);
         return RuntimeQueryStream.wrap(executeForStreamResolved(context, request, intent), scope);
         } catch (RuntimeException | Error failure) {
             scope.failure(failure); throw failure;
@@ -332,7 +332,7 @@ public class TeaQLRuntime implements AutoCloseable {
     private <T extends Entity> Stream<T> internalExecuteForStreamOnContext(UserContext context, SearchRequest<T> request) {
         QueryIntent intent = requireInheritedQueryIntent(request);
         var requestScope = QueryRequestScope.capture(request);
-        request = new StatisticsRequestPreparation(queryPolicy).prepare(context, request, requestScope);
+        request = new StatisticsRequestPreparation(this).prepare(context, request, requestScope);
         return executeForStreamResolved(context, request, intent);
     }
 
@@ -391,7 +391,7 @@ public class TeaQLRuntime implements AutoCloseable {
         Slice nestedSlice = request.getSlice();
         if (nestedSlice != null && (nestedSlice.getOffset() < 0 || nestedSlice.getSize() < 0))
             throw new IllegalArgumentException("nested query offset and limit must not be negative");
-        request = new StatisticsRequestPreparation(queryPolicy)
+        request = new StatisticsRequestPreparation(this)
                 .prepare(context, request, QueryRequestScope.capture(request));
         if (request instanceof BaseRequest<?> snapshot && snapshot.getSlice() != null
                 && !snapshot.getSlice().hasExplicitPage()) snapshot.setSlice(null);
@@ -505,7 +505,7 @@ public class TeaQLRuntime implements AutoCloseable {
 
     private <T extends Entity> AggregationResult aggregationOnContext(UserContext context, SearchRequest<T> request) {
         QueryIntent intent = QueryIntent.of(request.comment(), request.purpose());
-        request = new StatisticsRequestPreparation(queryPolicy)
+        request = new StatisticsRequestPreparation(this)
                 .prepare(context, request, QueryRequestScope.capture(request));
         EntityDescriptor descriptor = metadata.resolveEntityDescriptor(request.getTypeName());
         String route = descriptor.getDataService();

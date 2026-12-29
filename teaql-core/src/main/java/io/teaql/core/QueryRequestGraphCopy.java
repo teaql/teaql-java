@@ -13,24 +13,43 @@ final class QueryRequestGraphCopy {
             EQ.class, InEquation.class, NotBeginWith.class, NotEndWith.class, NotIn.class,
             LTE.class, InLarge.class, GT.class, GTE.class, BeginWith.class, IN.class, LT.class,
             Contain.class, NotContain.class, EndWith.class, IsNull.class, IsNotNull.class);
-    private final boolean typed;
+    enum Mode { SNAPSHOT, AGGREGATE_TEMPLATE, EXPLICIT }
+    private final Mode mode;
     private final IdentityHashMap<SearchRequest<?>, BaseRequest<?>> requests = new IdentityHashMap<>();
     private final IdentityHashMap<Object, Boolean> active = new IdentityHashMap<>();
     private final IdentityHashMap<Expression, Expression> expressions = new IdentityHashMap<>();
     private int requestDepth;
     private int nodes;
 
-    QueryRequestGraphCopy(boolean typed) { this.typed = typed; }
+    QueryRequestGraphCopy(Mode mode) { this.mode = mode; }
+
+    BaseRequest<?> forPolicy(SearchRequest<?> template, QueryRequestScope scope) {
+        var root = request(template, 0);
+        // Policies can require a valid intent even for an anonymous child.
+        // Supply it only on this invocation's private copies.
+        for (var copy : requests.values()) {
+            copy.purpose = scope.purpose();
+            if (copy.comment == null)
+                copy.comment = copy == root ? scope.comment() : "load " + copy.getTypeName();
+        }
+        return root;
+    }
 
     BaseRequest<?> request(SearchRequest<?> source, int depth) {
         if (source == null) return null;
         if (active.containsKey(source) || depth > 64) throw invalid("Cyclic or oversized query request graph");
         var previous = requests.get(source);
         if (previous != null) return previous;
-        if (!typed) return new QueryRequestSnapshot(source, source.requestScope(), source.diagnosticSource(), this, depth);
-        if (!(source instanceof BaseRequest<?> builder)) throw invalid("Query copy requires a typed request factory");
-        var target = builder.internalCopyTarget();
-        if (target == null || target == source || target.getClass() != source.getClass())
+        // Relation templates need native builders for typed policy hooks. Older
+        // requests without a copy factory still support framework snapshots.
+        var target = mode != Mode.SNAPSHOT && source instanceof BaseRequest<?> builder
+                && (mode == Mode.EXPLICIT || source.requestScope() == null) ? builder.internalCopyTarget() : null;
+        if (target == null) {
+            if (mode == Mode.EXPLICIT)
+                throw invalid("Query copy requires a type-preserving request factory for " + source.getTypeName());
+            return new QueryRequestSnapshot(source, source.requestScope(), source.diagnosticSource(), this, depth);
+        }
+        if (target == source || target.getClass() != source.getClass())
             throw invalid("Query copy factory must return a fresh request of the same type");
         populate(source, target, depth);
         return target;
@@ -155,7 +174,7 @@ final class QueryRequestGraphCopy {
             } else {
                 // Execution snapshots retain trusted custom parser extensions.
                 // Explicit copies cannot silently claim to freeze unknown ASTs.
-                if (typed) throw invalid("Query copy does not support expression type " + source.getClass().getName());
+                if (mode == Mode.EXPLICIT) throw invalid("Query copy does not support expression type " + source.getClass().getName());
                 copy = source;
             }
             expressions.put(source, copy); return copy;
@@ -185,7 +204,7 @@ final class QueryRequestGraphCopy {
             if (source instanceof boolean[] values) return values.clone();
             if (source instanceof char[] values) return values.clone();
             if (source instanceof Object[] array) { var result = array.clone(); for (int i=0; i<array.length; i++) result[i] = value(array[i], depth + 1); return result; }
-            if (typed) throw invalid("Query copy does not support parameter type " + source.getClass().getName());
+            if (mode == Mode.EXPLICIT) throw invalid("Query copy does not support parameter type " + source.getClass().getName());
             return source;
         } finally { active.remove(source); }
     }

@@ -1,16 +1,25 @@
 package io.teaql.runtime;
 
 import io.teaql.core.*;
+import io.teaql.runtime.memory.MemoryDataService;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 
 /** Authorize typed builders before freezing one invocation's statistical tree. */
 final class StatisticsRequestPreparation {
-    private final QueryPolicy policy;
+    private final TeaQLRuntime runtime;
     private final IdentityHashMap<SearchRequest<?>, Boolean> active = new IdentityHashMap<>();
     private int layers;
 
-    StatisticsRequestPreparation(QueryPolicy policy) { this.policy = policy; }
+    StatisticsRequestPreparation(TeaQLRuntime runtime) { this.runtime = runtime; }
+
+    private boolean executesAggregatesThroughContext(SearchRequest<?> request) {
+        // MemoryQueries calls context.internalAggregation after adding the parent
+        // partition. That execution owns the route, policy and statistical tree.
+        var route = runtime.getMetadata().resolveEntityDescriptor(request.getTypeName()).getDataService();
+        var executor = runtime.getRegistry().resolveQueryExecutor(route == null || route.isEmpty() ? "default" : route);
+        return executor != null && executor.getClass() == MemoryDataService.class;
+    }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     <T extends Entity> SearchRequest<T> prepare(UserContext context, SearchRequest<T> request,
@@ -21,6 +30,7 @@ final class StatisticsRequestPreparation {
         try {
             // Preserve application policies that use generated typed methods.
             // The immutable intent header is captured before this mutable hook.
+            var policy = runtime.getQueryPolicy();
             if (policy != null) policy.enforceSelect(context, request);
             var children = new LinkedHashMap<String, SearchRequest>();
             for (var entry : request.getPropagateDimensions().entrySet()) {
@@ -36,6 +46,20 @@ final class StatisticsRequestPreparation {
             snapshot.replaceSearchCriteria(populationCriteria(context, snapshot.getSearchCriteria(),
                     request.getSearchCriteria(), snapshot, scope, 0));
             snapshot.setPropagateDimensions(children);
+            // statsFrom is executed by the provider under the list request. Its
+            // own roll-ups and independent membership predicates need the same
+            // preparation as a top-level aggregate, once per alias and invocation.
+            var aggregates = request.getDynamicAggregateAttributes();
+            if (aggregates.isEmpty() || executesAggregatesThroughContext(request)) return snapshot;
+            for (int i = 0; i < aggregates.size(); i++) {
+                var aggregate = aggregates.get(i);
+                SearchRequest<?> child = aggregate.getAggregateRequest();
+                var childScope = scope.deriveAggregation(aggregate, null);
+                // A policy may append criteria. Never enrich the reusable template.
+                if (policy != null) child = BaseRequest.internalAggregateCopy(child, childScope);
+                snapshot.getDynamicAggregateAttributes().get(i)
+                        .setAggregateRequest(prepare(context, child, childScope));
+            }
             return snapshot;
         } finally { active.remove(request); }
     }

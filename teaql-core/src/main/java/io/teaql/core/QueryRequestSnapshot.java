@@ -17,7 +17,7 @@ public class QueryRequestSnapshot<T extends Entity> extends BaseRequest<T> {
         this(request, scope, request.diagnosticSource());
     }
     public QueryRequestSnapshot(SearchRequest<T> request, QueryRequestScope scope, SearchRequest<?> diagnosticSource) {
-        this(request, scope, diagnosticSource, new QueryRequestGraphCopy(false), 0);
+        this(request, scope, diagnosticSource, new QueryRequestGraphCopy(QueryRequestGraphCopy.Mode.SNAPSHOT), 0);
     }
     QueryRequestSnapshot(SearchRequest<T> request, QueryRequestScope scope, SearchRequest<?> diagnosticSource,
             QueryRequestGraphCopy graph, int depth) {

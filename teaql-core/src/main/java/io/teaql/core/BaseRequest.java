@@ -117,13 +117,22 @@ public abstract class BaseRequest<T extends Entity> implements SearchRequest<T> 
     /** An independent typed query graph; building or copying never accesses Context. */
     @SuppressWarnings("unchecked")
     public BaseRequest<T> copy() {
-        return (BaseRequest<T>) new QueryRequestGraphCopy(true).request(this, 0);
+        return (BaseRequest<T>) new QueryRequestGraphCopy(QueryRequestGraphCopy.Mode.EXPLICIT).request(this, 0);
     }
 
-    /** Generated requests override this factory without reflection. */
+    /** Generated requests override this factory without reflection. Null means no native factory. */
     @FrameworkInternal("Type-preserving allocation for an explicit query graph copy")
     protected BaseRequest<T> internalCopyTarget() {
-        throw new TeaQLRuntimeException("Query copy requires a type-preserving request factory for " + getTypeName());
+        return null;
+    }
+
+    private static BaseRequest<?> copyAggregateTemplate(SearchRequest<?> template) {
+        return new QueryRequestGraphCopy(QueryRequestGraphCopy.Mode.AGGREGATE_TEMPLATE).request(template, 0);
+    }
+
+    @FrameworkInternal("Isolate generated aggregate requests before applying invocation-specific policies")
+    public static BaseRequest<?> internalAggregateCopy(SearchRequest<?> template, QueryRequestScope scope) {
+        return new QueryRequestGraphCopy(QueryRequestGraphCopy.Mode.AGGREGATE_TEMPLATE).forPolicy(template, scope);
     }
 
     public String getSearchForText() {
@@ -544,7 +553,11 @@ public abstract class BaseRequest<T extends Entity> implements SearchRequest<T> 
     @FrameworkInternal("Generator passes relation metadata and native operation, not trace text")
     public void addRelationAggregate(String name, SearchRequest<?> subRequest, String partition,
             boolean singleResult, QueryOperation operation) {
-        var snapshot = new QueryRequestSnapshot(subRequest, subRequest.requestScope());
+        registerRelationAggregate(name, copyAggregateTemplate(subRequest), partition, singleResult, operation);
+    }
+
+    private void registerRelationAggregate(String name, BaseRequest<?> snapshot, String partition,
+            boolean singleResult, QueryOperation operation) {
         snapshot.setPartitionProperty(partition);
         addAggregateDynamicProperty(name, snapshot, singleResult);
         dynamicAggregateAttributes.get(dynamicAggregateAttributes.size() - 1).setOperation(operation);
@@ -552,19 +565,19 @@ public abstract class BaseRequest<T extends Entity> implements SearchRequest<T> 
 
     @FrameworkInternal("Relation count copies the child template before changing aggregates")
     public void addRelationCount(String name, SearchRequest<?> subRequest, String partition, QueryOperation operation) {
-        var snapshot = new QueryRequestSnapshot(subRequest, subRequest.requestScope());
+        var snapshot = copyAggregateTemplate(subRequest);
         snapshot.setAggregations(new Aggregations());
         snapshot.count(name);
-        addRelationAggregate(name, snapshot, partition, true, operation);
+        registerRelationAggregate(name, snapshot, partition, true, operation);
     }
 
     @FrameworkInternal("Scalar relation aggregates copy a child template before changing its AST")
     public void addRelationScalarAggregate(String name, SearchRequest<?> subRequest, String partition,
             String field, AggrFunction function, QueryOperation operation) {
-        var snapshot = new QueryRequestSnapshot(subRequest, subRequest.requestScope());
+        var snapshot = copyAggregateTemplate(subRequest);
         snapshot.setAggregations(new Aggregations());
         snapshot.addAggregate(name, field, function);
-        addRelationAggregate(name, snapshot, partition, true, operation);
+        registerRelationAggregate(name, snapshot, partition, true, operation);
     }
 
     public void addSingleAggregateDynamicProperty(String name, SearchRequest subRequest) {
