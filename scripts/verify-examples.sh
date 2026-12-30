@@ -30,7 +30,7 @@ chmod +x "$build_dir/bin/mvn"
 export PATH="$build_dir/bin:$PATH"
 export TEAQL_MAVEN_DEPENDENCY_CACHE="$build_dir/maven"
 echo "Native example artifacts use an isolated disposable Maven repository; compact evidence: $evidence_dir"
-expected=(business-id-runtime committed-events conformance exact-decimal fix-e-alignment http-resilience inheritance-save object-storage order-line-editor order-management round-trip-reference-runtime scalar-type-probe school-management secret-provider security-foundations shared-load-state standard-order supplier-onboarding-i18n trace-chain)
+expected=(business-id-runtime committed-events conformance exact-decimal fix-e-alignment http-resilience inheritance-save object-storage order-line-editor order-management retail-stats-from round-trip-reference-runtime scalar-type-probe school-management secret-provider security-foundations shared-load-state standard-order supplier-onboarding-i18n trace-chain)
 mapfile -t actual < <(find "$repo/examples" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
 if [[ "${actual[*]}" != "${expected[*]}" ]]; then
   echo "example inventory changed; update scripts/verify-examples.sh: ${actual[*]}" >&2
@@ -78,6 +78,7 @@ TEAQL_MAINSTREAM_EVIDENCE_DIR="$evidence_dir/mainstream-reference" bash examples
 else
   mvn -q -DskipTests install
 fi
+bash examples/retail-stats-from/verify.sh -o
 TEAQL_JAVA_EXACT_EVIDENCE_DIR="$evidence_dir/exact-decimal" \
   bash "${TEAQL_JAVA_EXAMPLE_SOURCE_ROOT:-$repo}/examples/exact-decimal/verify.sh"
 TEAQL_FREIGHT_QUOTE_EVIDENCE_DIR="$evidence_dir/freight-quotes" bash "${TEAQL_JAVA_EXAMPLE_SOURCE_ROOT:-$repo}/examples/scalar-type-probe/verify-freight-quotes.sh"
