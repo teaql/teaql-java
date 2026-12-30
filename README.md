@@ -390,6 +390,7 @@ Request JSON is not allowed to replace those trusted capabilities.
 - [Module selection](RUNTIME_GUIDE.md#choose-modules)
 - [Runtime design](RUNTIME_DESIGN.md)
 - [Logging design](LOG_DESIGN.md)
+- [Case 008 · One store query with four independent order breakdowns](examples/retail-stats-from/README.md)
 - [Shared load state](examples/shared-load-state/README.md)
 - [Binary object storage and temporary S3 URLs](examples/object-storage/README.md)
 - [Context-owned HTTP with bounded retries and safe diagnostics](examples/http-resilience/README.md)

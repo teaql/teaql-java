@@ -388,6 +388,8 @@
                 <module>examples/trace-chain/java-app-console</module>
                 <module>examples/standard-order/java-lib-core/lib</module>
                 <module>examples/standard-order/java-app-console</module>
+                <module>examples/retail-stats-from/java-lib-core/lib</module>
+                <module>examples/retail-stats-from</module>
             </modules>
         </profile>
     </profiles>
